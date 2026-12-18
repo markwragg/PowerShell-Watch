@@ -8,14 +8,16 @@ Runs a scriptblock or the preceding pipeline repeatedly until there is change.
 ### Default (Default)
 ```
 Watch-Command [[-ScriptBlock] <Object>] [-InputObject <Object>] [[-Seconds] <Double>] [-Continuous] [-AsString]
- [-ClearScreen] [-PassThru] [[-Property] <String[]>] [-ExcludeProperty <String[]>] [-Exclude <String[]>]
+ [-Until <ScriptBlock>] [-Timeout <Double>] [-Count <Int32>] [-Action <ScriptBlock>] [-ClearScreen] [-NoHeader]
+ [-PassThru] [[-Property] <String[]>] [-ExcludeProperty <String[]>] [-Exclude <String[]>]
  [-ExcludePattern <String[]>] [-CaseSensitive] [-ProgressAction <ActionPreference>] [<CommonParameters>]
 ```
 
 ### Difference
 ```
 Watch-Command [[-ScriptBlock] <Object>] [-InputObject <Object>] [[-Seconds] <Double>] [-Difference]
- [-Continuous] [-AsString] [-ClearScreen] [-PassThru] [[-Property] <String[]>] [-ExcludeProperty <String[]>]
+ [-Continuous] [-AsString] [-Until <ScriptBlock>] [-Timeout <Double>] [-Count <Int32>] [-Action <ScriptBlock>]
+ [-ClearScreen] [-NoHeader] [-PassThru] [[-Property] <String[]>] [-ExcludeProperty <String[]>]
  [-Exclude <String[]>] [-ExcludePattern <String[]>] [-CaseSensitive] [-ProgressAction <ActionPreference>]
  [<CommonParameters>]
 ```
@@ -23,7 +25,8 @@ Watch-Command [[-ScriptBlock] <Object>] [-InputObject <Object>] [[-Seconds] <Dou
 ### ChangeSummary
 ```
 Watch-Command [[-ScriptBlock] <Object>] [-InputObject <Object>] [[-Seconds] <Double>] [-ChangeSummary]
- [-Key <String[]>] [-Continuous] [-AsString] [-ClearScreen] [-PassThru] [[-Property] <String[]>]
+ [-Key <String[]>] [-Continuous] [-AsString] [-Until <ScriptBlock>] [-Timeout <Double>] [-Count <Int32>]
+ [-Action <ScriptBlock>] [-ClearScreen] [-NoHeader] [-PassThru] [[-Property] <String[]>]
  [-ExcludeProperty <String[]>] [-Exclude <String[]>] [-ExcludePattern <String[]>] [-CaseSensitive]
  [-ProgressAction <ActionPreference>] [<CommonParameters>]
 ```
@@ -32,6 +35,11 @@ Watch-Command [[-ScriptBlock] <Object>] [-InputObject <Object>] [[-Seconds] <Dou
 The Watch-Command cmdlet runs a specified scriptblock repeatedly at the specified interval (or
 every 1 second by default) and returns the result of the scriptblock when the output has changed.
 For the command to work the specified scriptblock must return a result to the pipeline.
+
+Errors the command writes are shown when they first occur and whenever they change, rather than on
+every check.
+A terminating error ends the watch.
+$Error and -ErrorVariable still record every error.
 
 ## EXAMPLES
 
@@ -100,6 +108,22 @@ ipconfig /all | Watch-Command -ChangeSummary -Continuous -ExcludePattern 'Lease 
 As above, but uses a regular expression to exclude only the lease time lines.
 
 ### EXAMPLE 9
+```
+Get-Service Spooler | Watch-Command -Until { $_.Status -eq 'Running' } -Timeout 60 -ErrorAction Stop
+```
+
+Waits for the Spooler service to be running, checking every second, and throws if it isn't running
+within 60 seconds.
+
+### EXAMPLE 10
+```
+Get-ChildItem C:\Drop | Watch-Command -Key Name -Continuous -Action { $_ | Where-Object ChangeType -eq 'Added' | ForEach-Object { Write-Host "New file: $($_.Key)" } }
+```
+
+Runs a scriptblock each time a file in C:\Drop is added, removed or modified, which here writes the
+name of each file that was added.
+
+### EXAMPLE 11
 ```
 Get-ChildItem C:\Temp | Watch-Command -ChangeSummary -Key Name -ExcludeProperty LastWriteTime*
 ```
@@ -239,7 +263,8 @@ Accept wildcard characters: False
 ```
 
 ### -Continuous
-Switch: Run continuously (even after a change has occurred) until exited with CTRL+C.
+Switch: Run continuously (even after a change has occurred) until exited with CTRL+C, or until
+-Timeout or -Count is reached.
 
 ```yaml
 Type: SwitchParameter
@@ -271,14 +296,121 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
+### -Until
+A scriptblock that is checked against every result, including the first.
+Watching continues, with
+each change output as with -Continuous, until it returns $true.
+In the scriptblock, $_ is the result:
+the item itself if the command returned one item, otherwise all of them.
+For example,
+{ $_.Status -eq 'Running' } waits for a service to start.
+If the first result already meets the
+condition, Watch-Command returns straight away with no output (use -PassThru to output it).
+
+```yaml
+Type: ScriptBlock
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Timeout
+The most seconds to watch for.
+Can be a fraction, e.g.
+0.5.
+If it is reached while waiting for a
+change, or for the -Until condition, a non-terminating error (ErrorId 'WatchCommandTimeout') is
+written, so you can use -ErrorAction Stop to throw instead.
+With -Continuous or -Count, it just stops
+watching.
+
+```yaml
+Type: Double
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: 0
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Count
+The number of changes to output before stopping: each check that finds something to report counts as
+one.
+Implies -Continuous.
+
+```yaml
+Type: Int32
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: 0
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Action
+A scriptblock to run after each change is output, e.g.
+to send a notification.
+In the scriptblock, $_
+is what was output for the change: the item itself if there was one, otherwise all of them.
+Anything
+it outputs is passed down the pipeline after the change.
+
+```yaml
+Type: ScriptBlock
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
 ### -ClearScreen
 Switch: Clears the screen between each different result.
 You can also use 'cls' as an alias.
+A
+header line shows the interval, the command being watched and when the change was detected, e.g.
+'Every 1s: Get-Service    Changed at 18/12/2026 17:30:00', unless -NoHeader is used.
+The screen is
+only redrawn when there is a change, so the time is when the last change was detected, not the
+current time.
+The screen is also cleared when watching starts, with a header showing 'Started at'
+and a line saying what it is waiting for (or, with -PassThru, the first result).
 
 ```yaml
 Type: SwitchParameter
 Parameter Sets: (All)
 Aliases: cls
+
+Required: False
+Position: Named
+Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -NoHeader
+Switch: Leaves out the header line that -ClearScreen shows above each result, and the line saying
+what it is waiting for when watching starts.
+The screen is still cleared.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: (All)
+Aliases:
 
 Required: False
 Position: Named
