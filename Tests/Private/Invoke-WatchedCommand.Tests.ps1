@@ -38,6 +38,14 @@ Describe "Invoke-WatchedCommand PS$PSVersion" {
             $Result | Should -Not -Contain ''
         }
 
+        It "Should format -AsString lines to a fixed width, not the console's, so long lines aren't cut off" {
+            $Warned = $false
+            $Long = 'x' * 300
+            $Result = @(Invoke-WatchedCommand -ScriptBlock { [PSCustomObject]@{ Name = $Long } } -AsString -WarnedAllExcluded ([ref]$Warned))
+
+            ($Result | Where-Object { $_.Trim() -eq $Long }) | Should -Not -BeNullOrEmpty
+        }
+
         It 'Should warn only once, through -WarnedAllExcluded, when every item is excluded' {
             $Warned = $false
             $Params = @{

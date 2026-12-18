@@ -1,5 +1,12 @@
 if (-not $PSScriptRoot) { $PSScriptRoot = Split-Path $MyInvocation.MyCommand.Path -Parent }
 
+# Discard values left over from another project (e.g. by building it in the same terminal or editor), which
+# would otherwise test that project instead of this one.
+$RepoRoot = (Resolve-Path "$PSScriptRoot/../..").ProviderPath
+if ($env:BHProjectPath -and [System.IO.Path]::GetFullPath($env:BHProjectPath).TrimEnd('\', '/') -ne $RepoRoot.TrimEnd('\', '/')) {
+    Remove-Item -Path 'env:BHProjectPath', 'env:BHProjectName', 'env:BHModulePath', 'env:BHPSModuleManifest' -ErrorAction 'SilentlyContinue'
+}
+
 # Fall back to locally-derived values when not running under the BuildHelpers-driven build (which sets
 # these as real environment variables so they survive Pester's Discovery/Run split, unlike plain variables).
 if (-not $env:BHProjectPath) { $env:BHProjectPath = (Resolve-Path "$PSScriptRoot/../..").ProviderPath }

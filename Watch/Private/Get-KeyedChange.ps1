@@ -38,7 +38,10 @@ function Get-KeyedChange {
         $DetectedAt,
 
         [System.Collections.Generic.HashSet[string]]
-        $WarnedKey = [System.Collections.Generic.HashSet[string]]::new()
+        $WarnedKey = [System.Collections.Generic.HashSet[string]]::new(),
+
+        [switch]
+        $CaseSensitive
     )
 
     $Previous = Get-KeyedLookup -InputObject $PreviousResult -Key $Key
@@ -89,7 +92,7 @@ function Get-KeyedChange {
                 }
             }
             else {
-                $GroupDiff = @(Compare-Object -ReferenceObject @($PreviousItems) -DifferenceObject @($CurrentItems) -Property $CompareProperties -PassThru)
+                $GroupDiff = @(Compare-Object -ReferenceObject @($PreviousItems) -DifferenceObject @($CurrentItems) -Property $CompareProperties -CaseSensitive:$CaseSensitive -PassThru)
                 $GroupChanges = @(Get-UnkeyedChange -Difference $GroupDiff -DetectedAt $DetectedAt -Key $KeyOutput)
 
                 # Compare-Object -PassThru added SideIndicator to these items, which are still part of the results. Remove it so it isn't reported with them on a later check.
@@ -107,7 +110,7 @@ function Get-KeyedChange {
             New-ChangeSummary -DetectedAt $DetectedAt -ChangeType 'Removed' -Key $KeyOutput -PreviousItem $PreviousItems[0]
         }
         else {
-            $Changes = @(Get-PropertyChange -PreviousItem $PreviousItems[0] -CurrentItem $CurrentItems[0] -Property $CompareProperties -ExcludeProperty $Key)
+            $Changes = @(Get-PropertyChange -PreviousItem $PreviousItems[0] -CurrentItem $CurrentItems[0] -Property $CompareProperties -ExcludeProperty $Key -CaseSensitive:$CaseSensitive)
 
             if ($Changes.Count) {
                 New-ChangeSummary -DetectedAt $DetectedAt -ChangeType 'Modified' -Key $KeyOutput -Changes $Changes -PreviousItem $PreviousItems[0] -CurrentItem $CurrentItems[0]

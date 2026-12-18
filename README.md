@@ -43,18 +43,19 @@ Cmdlet          | Description
 `Watch-Command` (aliases: `watch`, `wc`) has the following parameters:
 
 - `-ScriptBlock` — The scriptblock to run. Can be omitted when using the [pipeline shorthand](#pipeline-shorthand).
-- `-Seconds` — Number of seconds to wait between checks. Default: `1`.
-- `-Difference` — Output only the items that have been added or changed.
+- `-Seconds` — Number of seconds to wait between checks, which can be a fraction (e.g. `0.5`). Aliases: `-Interval`, `-n`. Default: `1`.
+- `-Difference` — Output only the items that have been added or changed. A check that only finds removed items isn't reported.
 - `-ChangeSummary` — Output each change as an object describing what was added, removed or modified.
 - `-Key` — One or more properties that uniquely identify an item, used to detect modifications. Implies `-ChangeSummary`.
 - `-Continuous` — Keep running after a change has occurred, until interrupted with CTRL+C.
-- `-AsString` — Convert the result into an array of strings before comparing.
+- `-AsString` — Convert the result into an array of strings before comparing. Lines are formatted up to 4096 characters wide, rather than to the console's width, so resizing the console isn't seen as a change.
 - `-ClearScreen` — Clear the screen before each change is output. Alias: `-cls`.
 - `-PassThru` — Return the initial result immediately as a baseline before monitoring continues. This does not disable change detection or prevent later change output.
 - `-Property` — One or more property names to compare. Use `*` for all properties.
 - `-ExcludeProperty` — One or more property names (wildcards supported, case-insensitive) to leave out of the comparison, so changes to them are ignored. They're still output.
 - `-Exclude` — One or more wildcard patterns (case-insensitive, e.g. `*Lease*`). Items whose text matches are excluded: they're not compared and not output. For text output this excludes matching lines; for objects it matches their string form (the full path for files and folders). Each pattern must match the whole text, so use `*` either side to match part of it. This drops whole items, not properties: use `-ExcludeProperty` for those.
 - `-ExcludePattern` — Like `-Exclude`, but takes one or more regular expressions (case-insensitive), which match anywhere in the text unless anchored with `^` or `$`.
+- `-CaseSensitive` — Detect changes that only alter case (e.g. `readme.txt` renamed to `README.txt`). By default, case is ignored.
 
 Some parameters can't be combined:
 
@@ -83,13 +84,19 @@ If `Watch-Command` receives any pipeline input other than a ScriptBlock, it trea
 Get-Service | wc
 ```
 
+When the commands are piped in, a number given straight after `Watch-Command` is the interval in seconds, so this checks every 5 seconds:
+
+```powershell
+Get-Service | wc 5
+```
+
 > [!NOTE]
 > The shorthand works by re-reading the source of the command, and re-runs only the commands that are piped into `Watch-Command`. Anything else on the line, such as an assignment (`$Result = ...`) or an earlier statement separated by `;`, is not re-run. A pipeline can span several lines, both in a script and when typed interactively. If the shorthand can't work out the piped commands, it says so, and you can use `-ScriptBlock { ... }` instead.
 
 ### Continuous and difference mode
 
 - `-Continuous` keeps running (until interrupted via CTRL+C), returning output each time a change occurs.
-- `-Difference` returns only the objects in a collection that have been added or changed (it does not report removed items, see [Change summaries](#change-summaries) for that).
+- `-Difference` returns only the objects in a collection that have been added or changed. It does not report removed items, and a check that only finds removed items is ignored, so it keeps watching (see [Change summaries](#change-summaries) to report removals).
 - `-Verbose` writes a timestamp before each change is output, which is particularly useful alongside `-Continuous` and `-Difference`.
 - `-ClearScreen` (alias `-cls`) clears the console before each change is output.
 - `-PassThru` returns the initial result immediately as a baseline before monitoring continues. It does not disable change detection or prevent later change output.
@@ -140,7 +147,7 @@ CurrentItem       | The whole item as it is after the change (`$null` for `Remov
 
 Use `-Key` to name one or more properties that uniquely identify an item (e.g. `Name` or `Id`). Items are then paired up by key between checks, so an in-place change is reported as `Modified` (with the changed properties) rather than an unrelated removal and addition.
 
-Key values are compared case-sensitively, so items whose keys differ only by case are treated as different items. (Detecting whether anything has changed at all ignores case, though, so renaming an item from `A` to `a` is not detected.)
+Key values are compared case-sensitively, so items whose keys differ only by case are treated as different items. (Detecting whether anything has changed at all ignores case, though, so renaming an item from `A` to `a` is not detected unless you use `-CaseSensitive`, which reports it as `A` removed and `a` added.)
 
 For example:
 
@@ -183,6 +190,8 @@ LastWriteTime 17/11/2026 17:48:26  17/11/2026 17:52:03
 1. If you specify `-Property`, only those properties are compared.
 2. Otherwise, if the object has a default display property set (the properties shown by default in the console), those properties are compared.
 3. Otherwise, all of the object's regular properties are compared. Computed members, such as script properties, are excluded because they are evaluated live and can throw errors (for example on a deleted file).
+
+If the command returns different kinds of object, steps 2 and 3 are applied to each kind and the properties are combined, so each kind has its own properties compared. For example, `Get-ChildItem` lists folders first, but a file's `Length` is still compared. This is updated whenever a new kind of object first appears, such as the first file in a folder that only held folders.
 
 You can force the use of all properties by specifying `-Property *`.
 

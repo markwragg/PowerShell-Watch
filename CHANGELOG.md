@@ -1,5 +1,18 @@
 # Change Log
 
+## !Deploy 1.4.0
+
+* [Feature] Added a `-CaseSensitive` switch to `Watch-Command`, so changes that only alter case (e.g. a file renamed from `readme.txt` to `README.txt`, or a property value changing from `abc` to `ABC`) are detected. By default, case is still ignored.
+* [Feature] `-Seconds` can also be given as `-Interval` or `-n` (as with the Unix `watch -n`).
+* [Feature] `-Seconds` now accepts fractions of a second, e.g. `-Seconds 0.5`. Previously it was an `[int]`, so `0.5` was silently rounded to `0`.
+* [Feature] When the commands are piped in, a number given by position is used as the interval, e.g. `Get-Service | Watch-Command 5`. Previously this failed with 'The input object cannot be bound to any parameters'.
+* [Fix] `-Difference` returned with no output (or, with `-Continuous -ClearScreen`, cleared the screen and showed nothing) when the only change was an item being removed. A check that only finds removed items is now ignored, and watching continues.
+* [Fix] Which properties to compare was worked out from the first item only, so when the command returned different kinds of object, changes to the properties of the others were missed. For example, `Get-ChildItem` lists folders first, so a file's `Length` was never compared, and a change to a property the first item didn't have wasn't detected at all. The properties of every kind of object are now combined, and updated when a new kind first appears.
+* [Fix] `-Seconds 0` or a negative value made `Watch-Command` re-run the command without pausing (writing a `Start-Sleep` error on every check for a negative value). `-Seconds` must now be at least `0.001`.
+* [Fix] `-AsString` formatted the result to the console's width, so resizing the console changed every line that reached its edge and was reported as a change, and a change beyond the edge of a long line was missed. Lines are now formatted up to 4096 characters wide.
+* [Fix] The `SideIndicator` property that `Compare-Object` adds is no longer left on output objects. With `-Difference -Continuous`, an item that changed again had the `SideIndicator` of the object already output for its previous change switched from `=>` to `<=`.
+* [Fix] The Help, Manifest and PSScriptAnalyzer tests tested another project when `BHProjectPath` and the related variables were left over from building it (e.g. in the same terminal). They now only use those variables if they point at this repository.
+
 ## [1.3.0] - 2026-11-18
 
 * [Feature] Added `-Exclude` (wildcards) and `-ExcludePattern` (regular expressions) parameters to `Watch-Command`. Items whose text matches are left out of every result, so they're neither compared nor output. If they exclude every item the command returns, a warning explains that there is nothing to watch (rather than it silently waiting forever).

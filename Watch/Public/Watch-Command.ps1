@@ -11,14 +11,22 @@ Function Watch-Command {
         .PARAMETER ScriptBlock
             The scriptblock to execute, specified via curly braces. If you provide input via the pipeline that
             isn't a scriptblock then the entire invocation line that preceded the cmdlet will be used as the
-            scriptblock input.
+            scriptblock input. When the commands are piped in, a number given by position is used as -Seconds
+            instead, so that e.g. Get-Service | Watch-Command 5 checks every 5 seconds.
+
+        .PARAMETER InputObject
+            Receives the pipeline input, which selects the pipeline shorthand. The piped values themselves are
+            discarded: the commands that were piped in are re-run on each check instead. If a scriptblock is
+            piped in, it is run as -ScriptBlock.
 
         .PARAMETER Seconds
-            Number of seconds to wait between checks. Default = 1
+            Number of seconds to wait between checks. Can be a fraction, e.g. 0.5. Must be at least 0.001
+            (1 millisecond). You can also use 'Interval' or 'n' as an alias. Default = 1
 
         .PARAMETER Difference
             Switch: Use to only output items in the collection that have changed
-            (additions or modifications).
+            (additions or modifications). A check that finds only removed items is not reported, and watching
+            continues.
 
         .PARAMETER ChangeSummary
             Switch: Instead of returning raw objects, reports each change as a clean object with
@@ -44,7 +52,9 @@ Function Watch-Command {
             Switch: Run continuously (even after a change has occurred) until exited with CTRL+C.
 
         .PARAMETER AsString
-            Switch: Converts the result of the scriptblock into an array of strings for comparison.
+            Switch: Converts the result of the scriptblock into an array of strings for comparison. Lines are
+            formatted up to 4096 characters wide rather than to the width of the console, so resizing the
+            console isn't seen as a change, and a change at the end of a long line isn't cut off.
 
         .PARAMETER ClearScreen
             Switch: Clears the screen between each different result. You can also use 'cls' as an alias.
@@ -76,6 +86,11 @@ Function Watch-Command {
             One or more regular expressions (case-insensitive). Works like -Exclude, but matches with regular
             expressions instead of wildcards, which match anywhere in the text unless anchored with ^ or $.
             Cannot be combined with -Exclude.
+
+        .PARAMETER CaseSensitive
+            Switch: Compares text case-sensitively, so a change that only alters case (e.g. a file renamed from
+            readme.txt to README.txt) is detected. By default, case is ignored. -Key values are always paired up
+            case-sensitively, and -Exclude, -ExcludePattern and -ExcludeProperty always ignore case.
 
         .EXAMPLE
             Watch-Command -ScriptBlock { Get-Process }
@@ -132,12 +147,21 @@ Function Watch-Command {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseProcessBlockForPipelineCommand', '', Justification = 'Piped input only selects the pipeline shorthand: the piped values are discarded and the upstream commands are re-run from their source text, so there must be one watch, not one per item.')]
     [cmdletbinding(DefaultParameterSetName = 'Default')]
     Param(
-        [parameter(ValueFromPipeline, Mandatory, Position = 0)]
+        # Not bound from the pipeline, so a number given by position (e.g. Get-Date | Watch-Command 5) can bind
+        # here alongside piped input rather than failing, and be used as -Seconds.
+        [parameter(Position = 0)]
         [object]
         $ScriptBlock,
 
+        [parameter(ValueFromPipeline, DontShow)]
+        [object]
+        $InputObject,
+
+        # The range keeps Start-Sleep's milliseconds within an [int]; 0 would re-run the command without pausing.
         [parameter(Position = 1)]
-        [int]
+        [alias('Interval', 'n')]
+        [ValidateRange(0.001, 2147483.0)]
+        [double]
         $Seconds = 1,
 
         [parameter(ParameterSetName = 'Difference', Mandatory)]
@@ -182,7 +206,10 @@ Function Watch-Command {
 
         [ValidateNotNullOrEmpty()]
         [string[]]
-        $ExcludePattern
+        $ExcludePattern,
+
+        [switch]
+        $CaseSensitive
     )
 
     if ($Exclude -and $ExcludePattern) {
@@ -222,10 +249,35 @@ Function Watch-Command {
         $ChangeSummary = [switch]$true
     }
 
+    # ExpectingInput rather than PipelinePosition: PipelinePosition only counts commands, so it is 1 for
+    # pipelines that start with an expression (e.g. $Items | Watch-Command or 1..5 | Watch-Command).
+    $IsPiped = $MyInvocation.ExpectingInput
+
+    if ($null -ne $ScriptBlock -and $ScriptBlock -isnot [scriptblock]) {
+        if (-not $IsPiped) {
+            Throw 'The -ScriptBlock parameter must be provided an object of type ScriptBlock unless invoked via the Pipeline.'
+        }
+
+        # With piped input, a value given by position is the interval, as in Get-Service | Watch-Command 5.
+        if ($PSBoundParameters.ContainsKey('Seconds')) {
+            Throw "-Seconds was given twice: by name or position, and as the first positional value ('$ScriptBlock'), which is used as -Seconds when the commands are piped in."
+        }
+
+        if ($null -eq ($ScriptBlock -as [double])) {
+            Throw "When the commands are piped in, the first positional value is used as -Seconds, so it must be a number, not '$ScriptBlock'. Name any other parameter, e.g. -Property $ScriptBlock."
+        }
+
+        # Assigning to the parameter variable re-runs its [ValidateRange], so this is checked like -Seconds.
+        $Seconds = $ScriptBlock
+        $ScriptBlock = $null
+    }
+
+    if ($null -eq $ScriptBlock -and $InputObject -is [scriptblock]) {
+        $ScriptBlock = $InputObject
+    }
+
     if ($ScriptBlock -isnot [scriptblock]) {
-        # ExpectingInput rather than PipelinePosition: PipelinePosition only counts commands, so it is 1 for
-        # pipelines that start with an expression (e.g. $Items | Watch-Command or 1..5 | Watch-Command).
-        if (-not $MyInvocation.ExpectingInput) {
+        if (-not $IsPiped) {
             Throw 'The -ScriptBlock parameter must be provided an object of type ScriptBlock unless invoked via the Pipeline.'
         }
 
@@ -255,24 +307,21 @@ Function Watch-Command {
     }
 
     # The watched properties and the -Key check both need an item, which isn't available until the command
-    # returns something (e.g. when watching an empty folder for the first file to appear), so they're worked
-    # out from each result until there is one. -AsString results are strings, so there's nothing to work out.
+    # returns something (e.g. when watching an empty folder for the first file to appear). They're worked out
+    # from one item of each kind the command has returned, and again whenever it returns a new kind (e.g. the
+    # first file in a folder that only held folders), so each kind has its own properties compared. -AsString
+    # results are strings, so there's nothing to work out.
     $PropertyParams = @{
         Property        = $Property
         ExcludeProperty = $ExcludeProperty
         Key             = $Key
     }
-    $Initialized = [bool]$AsString
+    $Samples = [ordered]@{}
 
     $FirstResult = Invoke-WatchedCommand @InvokeParams
 
-    if (-not $Initialized) {
-        $Watched = Get-WatchedProperty -InputObject $FirstResult @PropertyParams
-
-        if ($Watched) {
-            $Property = $Watched.Property
-            $Initialized = $true
-        }
+    if (-not $AsString -and (Add-WatchedSample -InputObject $FirstResult -Sample $Samples)) {
+        $Property = (Get-WatchedProperty -InputObject @($Samples.Values) @PropertyParams).Property
     }
 
     if ($PassThru) {
@@ -291,19 +340,14 @@ Function Watch-Command {
             # The first check runs straight away; every later one waits, including when the command returned
             # nothing (previously an empty result skipped the wait and re-ran the command without pausing).
             if (-not $IsFirstCheck) {
-                Start-Sleep $Seconds
+                Start-Sleep -Milliseconds ([int]($Seconds * 1000))
             }
             $IsFirstCheck = $false
 
             $Result = Invoke-WatchedCommand @InvokeParams
 
-            if (-not $Initialized) {
-                $Watched = Get-WatchedProperty -InputObject $Result @PropertyParams
-
-                if ($Watched) {
-                    $Property = $Watched.Property
-                    $Initialized = $true
-                }
+            if (-not $AsString -and (Add-WatchedSample -InputObject $Result -Sample $Samples)) {
+                $Property = (Get-WatchedProperty -InputObject @($Samples.Values) @PropertyParams).Property
             }
 
             $CompareParams = @{
@@ -313,6 +357,10 @@ Function Watch-Command {
 
             if ($Property) {
                 $CompareParams.Add('Property', $Property)
+            }
+
+            if ($CaseSensitive) {
+                $CompareParams.Add('CaseSensitive', $true)
             }
 
             $Diff = Compare-Object @CompareParams -PassThru
@@ -325,13 +373,7 @@ Function Watch-Command {
         $Output = @(
             if ($ChangeSummary) {
                 if ($Key) {
-                    # Compare-Object -PassThru attaches SideIndicator to the original objects it returns. Remove
-                    # it so it isn't reported as part of PreviousItem/CurrentItem.
-                    foreach ($DiffItem in $Diff) {
-                        $DiffItem.PSObject.Properties.Remove('SideIndicator')
-                    }
-
-                    Get-KeyedChange -PreviousResult @($FirstResult) -CurrentResult @($Result) -Key $Key -Property $Property -DetectedAt $DetectedAt -WarnedKey $WarnedKey
+                    Get-KeyedChange -PreviousResult @($FirstResult) -CurrentResult @($Result) -Key $Key -Property $Property -DetectedAt $DetectedAt -WarnedKey $WarnedKey -CaseSensitive:$CaseSensitive
                 }
                 else {
                     Get-UnkeyedChange -Difference @($Diff) -DetectedAt $DetectedAt
@@ -345,10 +387,19 @@ Function Watch-Command {
             }
         )
 
-        # A change summary compares items itself (pairing them up by -Key), so in rare cases it can find
-        # nothing to report for a difference Compare-Object found. Treat that as no change and keep watching,
-        # rather than returning with no output.
-        $Reported = -not $ChangeSummary -or $Output.Count -gt 0
+        # Compare-Object -PassThru attaches SideIndicator to the original objects it returns, which are output
+        # (directly, or as a change summary's PreviousItem/CurrentItem) and also kept as the next check's
+        # baseline. Remove it so it isn't reported with them, and so a later check can't change the value on
+        # an object that has already been output (e.g. from '=>' to '<=' when the item changes again).
+        foreach ($DiffItem in $Diff) {
+            $DiffItem.PSObject.Properties.Remove('SideIndicator')
+        }
+
+        # -Difference outputs only added and changed items, and a change summary compares items itself
+        # (pairing them up by -Key), so either can find nothing to report for a difference Compare-Object found
+        # (e.g. -Difference when items were only removed). Treat that as no change and keep watching, rather
+        # than returning (or clearing the screen) with no output.
+        $Reported = -not ($ChangeSummary -or $Difference) -or $Output.Count -gt 0
 
         if ($Reported) {
             if ($ClearScreen) {
@@ -360,7 +411,7 @@ Function Watch-Command {
             $Output
         }
         else {
-            Write-Verbose "A difference was detected at $DetectedAt but no change could be summarised. Still watching."
+            Write-Verbose "A difference was detected at $DetectedAt but there was no change to report. Still watching."
         }
 
         $FirstResult = $Result

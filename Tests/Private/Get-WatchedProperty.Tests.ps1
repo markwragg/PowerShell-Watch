@@ -15,10 +15,16 @@ Describe "Get-WatchedProperty PS$PSVersion" {
             Get-WatchedProperty -InputObject @($null, $null) | Should -BeNullOrEmpty
         }
 
-        It 'Should resolve the properties from the first non-null item' {
-            $Items = @($null, [PSCustomObject]@{ A = 1; B = 2 }, [PSCustomObject]@{ C = 3 })
+        It 'Should combine the properties of every kind of item, in the order they are first seen' {
+            $Items = @($null, [PSCustomObject]@{ A = 1; B = 2 }, [PSCustomObject]@{ C = 3; a = 4 }, [PSCustomObject]@{ A = 5; B = 6 })
 
-            (Get-WatchedProperty -InputObject $Items).Property | Should -Be 'A', 'B'
+            (Get-WatchedProperty -InputObject $Items).Property | Should -Be 'A', 'B', 'C'
+        }
+
+        It 'Should check -Key against the first item only' {
+            $Items = @([PSCustomObject]@{ Id = 1 }, [PSCustomObject]@{ Other = 2 })
+
+            (Get-WatchedProperty -InputObject $Items -Key Id).Property | Should -Be 'Id', 'Other'
         }
 
         It 'Should apply -Property and -ExcludeProperty' {
