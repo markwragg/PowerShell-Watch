@@ -47,9 +47,14 @@ Cmdlet          | Description
 - `-Difference` — Output only the items that have been added or changed. A check that only finds removed items isn't reported.
 - `-ChangeSummary` — Output each change as an object describing what was added, removed or modified.
 - `-Key` — One or more properties that uniquely identify an item, used to detect modifications. Implies `-ChangeSummary`.
-- `-Continuous` — Keep running after a change has occurred, until interrupted with CTRL+C.
+- `-Continuous` — Keep running after a change has occurred, until interrupted with CTRL+C (or until `-Timeout` or `-Count` is reached).
+- `-Until` — A scriptblock condition: keep watching, outputting each change, until it's true. See [Waiting for a condition](#waiting-for-a-condition).
+- `-Timeout` — The most seconds to watch for. Writes an error if it's reached while waiting for a change or for `-Until`.
+- `-Count` — Stop after this many changes have been output. Implies `-Continuous`.
+- `-Action` — A scriptblock to run after each change is output, with `$_` set to what was output. See [Running an action on each change](#running-an-action-on-each-change).
 - `-AsString` — Convert the result into an array of strings before comparing. Lines are formatted up to 4096 characters wide, rather than to the console's width, so resizing the console isn't seen as a change.
-- `-ClearScreen` — Clear the screen before each change is output. Alias: `-cls`.
+- `-ClearScreen` — Clear the screen before each change is output, and show a header line with the interval, the command and when the change was detected. Alias: `-cls`.
+- `-NoHeader` — Leave out the header line that `-ClearScreen` shows.
 - `-PassThru` — Return the initial result immediately as a baseline before monitoring continues. This does not disable change detection or prevent later change output.
 - `-Property` — One or more property names to compare. Use `*` for all properties.
 - `-ExcludeProperty` — One or more property names (wildcards supported, case-insensitive) to leave out of the comparison, so changes to them are ignored. They're still output.
@@ -98,7 +103,7 @@ Get-Service | wc 5
 - `-Continuous` keeps running (until interrupted via CTRL+C), returning output each time a change occurs.
 - `-Difference` returns only the objects in a collection that have been added or changed. It does not report removed items, and a check that only finds removed items is ignored, so it keeps watching (see [Change summaries](#change-summaries) to report removals).
 - `-Verbose` writes a timestamp before each change is output, which is particularly useful alongside `-Continuous` and `-Difference`.
-- `-ClearScreen` (alias `-cls`) clears the console before each change is output.
+- `-ClearScreen` (alias `-cls`) clears the console before each change is output, with a header line like `Every 1s: Get-Service    Changed at 18/12/2026 17:30:00` above it (use `-NoHeader` to leave it out). The screen is only redrawn when there's a change, so the time is when the last change was detected, not the current time. The screen is also cleared when watching starts, showing the header with `Started at` and a line saying what it's waiting for (or, with `-PassThru`, the first result).
 - `-PassThru` returns the initial result immediately as a baseline before monitoring continues. It does not disable change detection or prevent later change output.
 
 For example:
@@ -130,6 +135,40 @@ $Changes | Where-Object ChangeType -eq 'Removed'
 ```
 
 Give the variable name without the `$`. Prefix it with `+` (e.g. `-OutVariable +Changes`) to add to the variable's existing contents instead of replacing them, for example across several watch sessions.
+
+### Waiting for a condition
+
+Use `-Until` with a scriptblock to keep watching until a condition is true. Each change is output as it happens, as with `-Continuous`. In the scriptblock, `$_` is the result: the item itself if the command returned one item, otherwise all of them (so `$_.Count` is the number of items either way). For example, to wait for a service to start:
+
+```powershell
+Get-Service Spooler | Watch-Command -Until { $_.Status -eq 'Running' }
+```
+
+The condition is checked against every result, including the first. If the first result already meets it, `Watch-Command` returns straight away with no output (add `-PassThru` to output the first result).
+
+To give up after a while, add `-Timeout` with a number of seconds. If it's reached while waiting for the `-Until` condition (or, without `-Until`, for a change), `Watch-Command` writes a `WatchCommandTimeout` error. Add `-ErrorAction Stop` to throw instead, for example in a script:
+
+```powershell
+Get-Service Spooler | Watch-Command -Until { $_.Status -eq 'Running' } -Timeout 60 -ErrorAction Stop
+```
+
+With `-Continuous` (and no `-Until`), `-Timeout` just stops watching after that long, without an error. To stop after a number of changes instead, use `-Count`, e.g. `-Count 5`.
+
+### Running an action on each change
+
+Use `-Action` with a scriptblock to run something each time a change is output, such as sending a notification. In the scriptblock, `$_` is what was output for that change: the item itself if there was one, otherwise all of them. With `-ChangeSummary`, that's every change found in the same check:
+
+```powershell
+Get-ChildItem C:\Drop | Watch-Command -Key Name -Continuous -Action {
+    $_ | Where-Object ChangeType -eq 'Added' | ForEach-Object { Write-Host "New file: $($_.Key)" }
+}
+```
+
+The scriptblock runs in your scope, so it can use your variables. Anything it outputs is passed down the pipeline after the change.
+
+### Errors
+
+Errors the watched command writes (including a native command's error output) are shown when they first occur and whenever they change, rather than on every check. A terminating error, such as one from `-ErrorAction Stop` in the command, ends the watch. `$Error` and `-ErrorVariable` still record every error.
 
 ### Change summaries
 

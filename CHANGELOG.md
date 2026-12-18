@@ -1,5 +1,14 @@
 # Change Log
 
+## !Deploy 1.5.0
+
+* [Feature] Added an `-Until` parameter to `Watch-Command`, which keeps watching (outputting each change, as with `-Continuous`) until a scriptblock condition is true, e.g. `Get-Service Spooler | Watch-Command -Until { $_.Status -eq 'Running' }`. `$_` is the result: the item itself if there's one, otherwise all of them.
+* [Feature] Added a `-Timeout` parameter, the most seconds to watch for. If it's reached while waiting for a change or for the `-Until` condition, a `WatchCommandTimeout` error is written (so `-ErrorAction Stop` throws). With `-Continuous` it just stops watching.
+* [Feature] Added a `-Count` parameter, which stops watching after that many changes have been output.
+* [Feature] Added an `-Action` parameter, a scriptblock that runs after each change is output, with `$_` set to what was output.
+* [Feature] `-ClearScreen` now shows a header line above each result with the interval, the command being watched and when the change was detected (e.g. `Every 1s: Get-Service    Changed at 18/12/2026 17:30:00`), like the Unix `watch` command. It also now clears the screen when watching starts, showing the header and what it's waiting for, rather than leaving the screen as it was until the first change. Use the new `-NoHeader` switch to leave the header out.
+* [Feature] Errors the watched command writes are now shown when they first occur and whenever they change, rather than on every check. This includes a native command's error output, which is now written as errors.
+
 ## [1.4.0] - 2026-12-18
 
 * [Feature] Added a `-CaseSensitive` switch to `Watch-Command`, so changes that only alter case (e.g. a file renamed from `readme.txt` to `README.txt`, or a property value changing from `abc` to `ABC`) are detected. By default, case is still ignored.

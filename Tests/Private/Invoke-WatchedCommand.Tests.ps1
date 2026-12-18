@@ -46,6 +46,35 @@ Describe "Invoke-WatchedCommand PS$PSVersion" {
             ($Result | Where-Object { $_.Trim() -eq $Long }) | Should -Not -BeNullOrEmpty
         }
 
+        It 'Should write errors only when they differ from the previous call, through -LastErrorText' {
+            # GitHub Actions runs PowerShell steps with $ErrorActionPreference = 'Stop', which would make these
+            # errors terminating.
+            $ErrorActionPreference = 'Continue'
+            $Warned = $false
+            $LastErrorText = ''
+            $Params = @{ WarnedAllExcluded = [ref]$Warned; LastErrorText = [ref]$LastErrorText }
+
+            # The errors are written as soon as the command has run, so before its output is returned.
+            $First = @(Invoke-WatchedCommand -ScriptBlock { 'out'; Write-Error 'boom' } @Params 2>&1)
+            $Same = @(Invoke-WatchedCommand -ScriptBlock { 'out'; Write-Error 'boom' } @Params 2>&1)
+            $None = @(Invoke-WatchedCommand -ScriptBlock { 'out' } @Params 2>&1)
+            $Again = @(Invoke-WatchedCommand -ScriptBlock { 'out'; Write-Error 'boom' } @Params 2>&1)
+
+            "$First" | Should -Be 'boom out'
+            $Same | Should -Be 'out'
+            $None | Should -Be 'out'
+            "$Again" | Should -Be 'boom out'
+        }
+
+        It "Should leave a native command's stderr out of the result" {
+            $Warned = $false
+            $Native = if ($IsWindows -or $PSVersionTable.PSEdition -eq 'Desktop') { { cmd /c 'echo out& echo err 1>&2' } } else { { sh -c 'echo out; echo err 1>&2' } }
+
+            $Result = @(Invoke-WatchedCommand -ScriptBlock $Native -WarnedAllExcluded ([ref]$Warned) -ErrorAction SilentlyContinue)
+
+            $Result.TrimEnd() | Should -Be 'out'
+        }
+
         It 'Should warn only once, through -WarnedAllExcluded, when every item is excluded' {
             $Warned = $false
             $Params = @{

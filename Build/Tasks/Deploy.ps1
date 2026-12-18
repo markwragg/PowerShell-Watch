@@ -64,6 +64,37 @@ Task 'Deploy' -Depends 'Init' {
 
     if (Test-Path $StagingModuleManifestPath) {
         Update-Metadata -Path $StagingModuleManifestPath -PropertyName 'ModuleVersion' -Value $Version -ErrorAction 'Stop'
+
+        # The PowerShell Gallery shows a version's release notes from the manifest's PrivateData.PSData.ReleaseNotes,
+        # and PowerShellGet and PSResourceGet (and tools that use them) read them from there. The published manifest
+        # gets this release's CHANGELOG.md section (the lines under "## !Deploy", up to the next heading), followed by
+        # the value the source manifest has (a link to the whole change log). Only the staged copy is changed, so the
+        # source manifest, which the build commits, keeps its own value. Not being able to set them (such as a
+        # manifest with no ReleaseNotes key) doesn't stop the release.
+        try {
+            $ReleaseNotesSection = [System.Collections.Generic.List[string]]::new()
+            $InDeploySection = $false
+            foreach ($ChangeLogLine in @(Get-Content -Path $ChangeLogPath)) {
+                if ($ChangeLogLine -match '^## ') {
+                    if ($InDeploySection) { break }
+                    $InDeploySection = $ChangeLogLine -match '^## !Deploy\b'
+                    continue
+                }
+                if ($InDeploySection) { $ReleaseNotesSection.Add($ChangeLogLine) }
+            }
+            $ReleaseNotes = ($ReleaseNotesSection -join "`n").Trim()
+            if ($ReleaseNotes) {
+                $SourceReleaseNotes = (Import-PowerShellDataFile -Path $env:BHPSModuleManifest).PrivateData.PSData.ReleaseNotes
+                if ($SourceReleaseNotes -and -not $ReleaseNotes.Contains($SourceReleaseNotes)) { $ReleaseNotes = "$ReleaseNotes`n`nFull change log: $SourceReleaseNotes" }
+                Update-Metadata -Path $StagingModuleManifestPath -PropertyName 'ReleaseNotes' -Value $ReleaseNotes -ErrorAction 'Stop'
+            }
+            else {
+                Write-Warning 'The ## !Deploy section of CHANGELOG.md is empty, so the published release notes are left as the manifest has them.'
+            }
+        }
+        catch {
+            Write-Warning "Could not set the release notes in the published manifest, so they're left as it has them: $_"
+        }
     }
 
     $Params = @{
