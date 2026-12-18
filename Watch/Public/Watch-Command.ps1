@@ -87,10 +87,12 @@ Function Watch-Command {
             header line shows the interval, the command being watched and when the change was detected, e.g.
             'Every 1s: Get-Service    Changed at 18/12/2026 17:30:00', unless -NoHeader is used. The screen is
             only redrawn when there is a change, so the time is when the last change was detected, not the
-            current time. With -PassThru, the first result is shown with 'Started at' instead.
+            current time. The screen is also cleared when watching starts, with a header showing 'Started at'
+            and a line saying what it is waiting for (or, with -PassThru, the first result).
 
         .PARAMETER NoHeader
-            Switch: Leaves out the header line that -ClearScreen shows above each result.
+            Switch: Leaves out the header line that -ClearScreen shows above each result, and the line saying
+            what it is waiting for when watching starts. The screen is still cleared.
 
         .PARAMETER PassThru
             Switch: Passes through the initial result from the command (before any change has occurred).
@@ -405,20 +407,29 @@ Function Watch-Command {
         $Property = (Get-WatchedProperty -InputObject @($Samples.Values) @PropertyParams).Property
     }
 
-    if ($PassThru) {
-        if ($ClearScreen) {
-            & $ShowScreen 'Started at' (Get-Date)
-        }
-        Write-Output $FirstResult
-    }
-
     # -Until and -Count keep watching after a change, as -Continuous does, until they're met.
     $KeepWatching = $Continuous -or $Until -or $Count
     $ReportedCount = 0
+    $WaitingFor = if ($Until) { 'the -Until condition to be met' } else { 'a change' }
     $Finished = $Until -and (Test-WatchCondition -Condition $Until -InputObject $FirstResult)
 
     if ($Finished) {
         Write-Verbose 'The -Until condition was met by the first result.'
+    }
+
+    # -ClearScreen clears the screen straight away, so the header shows what is being watched while waiting for
+    # the first change, rather than the screen staying as it was with no sign that anything is happening. It's
+    # skipped if -Until is already met (and there's no -PassThru result to show), as there's nothing to wait for.
+    if ($ClearScreen -and ($PassThru -or -not $Finished)) {
+        & $ShowScreen 'Started at' (Get-Date)
+
+        if (-not $PassThru -and -not $NoHeader) {
+            Write-Host "Waiting for $WaitingFor..."
+        }
+    }
+
+    if ($PassThru) {
+        Write-Output $FirstResult
     }
 
     # Warn about each duplicated -Key value only once, rather than on every check.
@@ -436,9 +447,8 @@ Function Watch-Command {
 
                 if ($Remaining -le 0) {
                     if ($Until -or -not $KeepWatching) {
-                        $Waiting = if ($Until) { 'the -Until condition to be met' } else { 'a change' }
                         $TimeoutError = [System.Management.Automation.ErrorRecord]::new(
-                            [System.TimeoutException]::new("Watch-Command timed out after $Timeout seconds waiting for $Waiting."),
+                            [System.TimeoutException]::new("Watch-Command timed out after $Timeout seconds waiting for $WaitingFor."),
                             'WatchCommandTimeout',
                             [System.Management.Automation.ErrorCategory]::OperationTimeout,
                             $Description

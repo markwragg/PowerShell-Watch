@@ -103,7 +103,7 @@ Get-Service | wc 5
 - `-Continuous` keeps running (until interrupted via CTRL+C), returning output each time a change occurs.
 - `-Difference` returns only the objects in a collection that have been added or changed. It does not report removed items, and a check that only finds removed items is ignored, so it keeps watching (see [Change summaries](#change-summaries) to report removals).
 - `-Verbose` writes a timestamp before each change is output, which is particularly useful alongside `-Continuous` and `-Difference`.
-- `-ClearScreen` (alias `-cls`) clears the console before each change is output, with a header line like `Every 1s: Get-Service    Changed at 18/12/2026 17:30:00` above it (use `-NoHeader` to leave it out). The screen is only redrawn when there's a change, so the time is when the last change was detected, not the current time.
+- `-ClearScreen` (alias `-cls`) clears the console before each change is output, with a header line like `Every 1s: Get-Service    Changed at 18/12/2026 17:30:00` above it (use `-NoHeader` to leave it out). The screen is only redrawn when there's a change, so the time is when the last change was detected, not the current time. The screen is also cleared when watching starts, showing the header with `Started at` and a line saying what it's waiting for (or, with `-PassThru`, the first result).
 - `-PassThru` returns the initial result immediately as a baseline before monitoring continues. It does not disable change detection or prevent later change output.
 
 For example:

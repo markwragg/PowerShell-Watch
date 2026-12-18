@@ -310,7 +310,8 @@ Describe "Watch-Command PS$PSVersion" {
 
                 $script:CallCount | Should -Be 3
                 $Result | Should -Be 'c'
-                Should -Invoke Clear-Host -Times 1 -Exactly
+                # Once when watching starts, and once for the addition: not for the check that only removed an item.
+                Should -Invoke Clear-Host -Times 2 -Exactly
             }
         }
 
@@ -712,11 +713,32 @@ Describe "Watch-Command PS$PSVersion" {
                 $script:CallCount = 0
                 $All = @(Watch-Command -ScriptBlock { $script:CallCount++; $script:CallCount } -Seconds 2 -ClearScreen 6>&1)
 
-                "$($All[0])" | Should -BeLike 'Every 2s: $script:CallCount++; $script:CallCount    Changed at *'
-                $All[-1] | Should -Be 2
+                "$($All[2])" | Should -BeLike 'Every 2s: $script:CallCount++; $script:CallCount    Changed at *'
+                $All[3] | Should -Be 2
 
                 $script:CallCount = 0
                 Watch-Command -ScriptBlock { $script:CallCount++; $script:CallCount } -ClearScreen 6>$null | Should -Be 2
+            }
+
+            It 'Should clear the screen when watching starts, showing the header and what it is waiting for' {
+                $script:CallCount = 0
+                $All = @(Watch-Command -ScriptBlock { $script:CallCount++; $script:CallCount } -Seconds 2 -ClearScreen 6>&1)
+
+                "$($All[0])" | Should -BeLike 'Every 2s: $script:CallCount++; $script:CallCount    Started at *'
+                "$($All[1])" | Should -Be 'Waiting for a change...'
+                Should -Invoke Clear-Host -Times 2 -Exactly
+            }
+
+            It 'Should say when it is waiting for the -Until condition' {
+                $script:CallCount = 0
+                $All = @(Watch-Command -ScriptBlock { $script:CallCount++; $script:CallCount } -Until { $_ -ge 3 } -ClearScreen 6>&1)
+
+                "$($All[1])" | Should -Be 'Waiting for the -Until condition to be met...'
+            }
+
+            It 'Should not clear the screen when the first result already meets the -Until condition' {
+                @(Watch-Command -ScriptBlock { 'ready' } -Until { $_ -eq 'ready' } -ClearScreen 6>&1).Count | Should -Be 0
+                Should -Invoke Clear-Host -Times 0 -Exactly
             }
 
             It "Should label the first result 'Started at' with -PassThru" {
@@ -734,6 +756,8 @@ Describe "Watch-Command PS$PSVersion" {
                 $All = @(Watch-Command -ScriptBlock { $script:CallCount++; $script:CallCount } -ClearScreen -NoHeader 6>&1)
 
                 $All | Should -Be 2
+                # Still cleared when watching starts, so -ClearScreen behaves the same either way.
+                Should -Invoke Clear-Host -Times 2 -Exactly
             }
         }
 
@@ -1500,8 +1524,8 @@ Describe "Watch-Command PS$PSVersion" {
                 Watch-Command -ScriptBlock $Sb -Seconds 1 -ClearScreen | Out-Null
             }
 
-            It 'Should clear the screen once a change is detected' {
-                Should -Invoke Clear-Host -Times 1 -Scope Context
+            It 'Should clear the screen when watching starts and once a change is detected' {
+                Should -Invoke Clear-Host -Times 2 -Exactly -Scope Context
             }
         }
     }
