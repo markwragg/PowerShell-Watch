@@ -1,6 +1,6 @@
 # Change Log
 
-## [Unreleased]
+## !Deploy 1.5.0
 
 * [Feature] Added an `-Until` parameter to `Watch-Command`, which keeps watching (outputting each change, as with `-Continuous`) until a scriptblock condition is true, e.g. `Get-Service Spooler | Watch-Command -Until { $_.Status -eq 'Running' }`. `$_` is the result: the item itself if there's one, otherwise all of them.
 * [Feature] Added a `-Timeout` parameter, the most seconds to watch for. If it's reached while waiting for a change or for the `-Until` condition, a `WatchCommandTimeout` error is written (so `-ErrorAction Stop` throws). With `-Continuous` it just stops watching.
