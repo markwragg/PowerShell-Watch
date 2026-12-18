@@ -7,23 +7,25 @@ Runs a scriptblock or the preceding pipeline repeatedly until there is change.
 
 ### Default (Default)
 ```
-Watch-Command [-ScriptBlock] <Object> [[-Seconds] <Int32>] [-Continuous] [-AsString] [-ClearScreen] [-PassThru]
- [[-Property] <String[]>] [-ExcludeProperty <String[]>] [-Exclude <String[]>] [-ExcludePattern <String[]>]
- [-ProgressAction <ActionPreference>] [<CommonParameters>]
+Watch-Command [[-ScriptBlock] <Object>] [-InputObject <Object>] [[-Seconds] <Double>] [-Continuous] [-AsString]
+ [-ClearScreen] [-PassThru] [[-Property] <String[]>] [-ExcludeProperty <String[]>] [-Exclude <String[]>]
+ [-ExcludePattern <String[]>] [-CaseSensitive] [-ProgressAction <ActionPreference>] [<CommonParameters>]
 ```
 
 ### Difference
 ```
-Watch-Command [-ScriptBlock] <Object> [[-Seconds] <Int32>] [-Difference] [-Continuous] [-AsString]
- [-ClearScreen] [-PassThru] [[-Property] <String[]>] [-ExcludeProperty <String[]>] [-Exclude <String[]>]
- [-ExcludePattern <String[]>] [-ProgressAction <ActionPreference>] [<CommonParameters>]
+Watch-Command [[-ScriptBlock] <Object>] [-InputObject <Object>] [[-Seconds] <Double>] [-Difference]
+ [-Continuous] [-AsString] [-ClearScreen] [-PassThru] [[-Property] <String[]>] [-ExcludeProperty <String[]>]
+ [-Exclude <String[]>] [-ExcludePattern <String[]>] [-CaseSensitive] [-ProgressAction <ActionPreference>]
+ [<CommonParameters>]
 ```
 
 ### ChangeSummary
 ```
-Watch-Command [-ScriptBlock] <Object> [[-Seconds] <Int32>] [-ChangeSummary] [-Key <String[]>] [-Continuous]
- [-AsString] [-ClearScreen] [-PassThru] [[-Property] <String[]>] [-ExcludeProperty <String[]>]
- [-Exclude <String[]>] [-ExcludePattern <String[]>] [-ProgressAction <ActionPreference>] [<CommonParameters>]
+Watch-Command [[-ScriptBlock] <Object>] [-InputObject <Object>] [[-Seconds] <Double>] [-ChangeSummary]
+ [-Key <String[]>] [-Continuous] [-AsString] [-ClearScreen] [-PassThru] [[-Property] <String[]>]
+ [-ExcludeProperty <String[]>] [-Exclude <String[]>] [-ExcludePattern <String[]>] [-CaseSensitive]
+ [-ProgressAction <ActionPreference>] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -112,14 +114,36 @@ The scriptblock to execute, specified via curly braces.
 If you provide input via the pipeline that
 isn't a scriptblock then the entire invocation line that preceded the cmdlet will be used as the
 scriptblock input.
+When the commands are piped in, a number given by position is used as -Seconds
+instead, so that e.g.
+Get-Service | Watch-Command 5 checks every 5 seconds.
 
 ```yaml
 Type: Object
 Parameter Sets: (All)
 Aliases:
 
-Required: True
+Required: False
 Position: 1
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -InputObject
+Receives the pipeline input, which selects the pipeline shorthand.
+The piped values themselves are
+discarded: the commands that were piped in are re-run on each check instead.
+If a scriptblock is
+piped in, it is run as -ScriptBlock.
+
+```yaml
+Type: Object
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
 Default value: None
 Accept pipeline input: True (ByValue)
 Accept wildcard characters: False
@@ -127,12 +151,17 @@ Accept wildcard characters: False
 
 ### -Seconds
 Number of seconds to wait between checks.
+Can be a fraction, e.g.
+0.5.
+Must be at least 0.001
+(1 millisecond).
+You can also use 'Interval' or 'n' as an alias.
 Default = 1
 
 ```yaml
-Type: Int32
+Type: Double
 Parameter Sets: (All)
-Aliases:
+Aliases: Interval, n
 
 Required: False
 Position: 2
@@ -144,6 +173,8 @@ Accept wildcard characters: False
 ### -Difference
 Switch: Use to only output items in the collection that have changed
 (additions or modifications).
+A check that finds only removed items is not reported, and watching
+continues.
 
 ```yaml
 Type: SwitchParameter
@@ -224,6 +255,9 @@ Accept wildcard characters: False
 
 ### -AsString
 Switch: Converts the result of the scriptblock into an array of strings for comparison.
+Lines are
+formatted up to 4096 characters wide rather than to the width of the console, so resizing the
+console isn't seen as a change, and a change at the end of a long line isn't cut off.
 
 ```yaml
 Type: SwitchParameter
@@ -352,6 +386,26 @@ Aliases:
 Required: False
 Position: Named
 Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -CaseSensitive
+Switch: Compares text case-sensitively, so a change that only alters case (e.g.
+a file renamed from
+readme.txt to README.txt) is detected.
+By default, case is ignored.
+-Key values are always paired up
+case-sensitively, and -Exclude, -ExcludePattern and -ExcludeProperty always ignore case.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
 Accept pipeline input: False
 Accept wildcard characters: False
 ```
