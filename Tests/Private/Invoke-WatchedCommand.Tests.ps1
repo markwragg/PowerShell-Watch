@@ -47,6 +47,9 @@ Describe "Invoke-WatchedCommand PS$PSVersion" {
         }
 
         It 'Should write errors only when they differ from the previous call, through -LastErrorText' {
+            # GitHub Actions runs PowerShell steps with $ErrorActionPreference = 'Stop', which would make these
+            # errors terminating.
+            $ErrorActionPreference = 'Continue'
             $Warned = $false
             $LastErrorText = ''
             $Params = @{ WarnedAllExcluded = [ref]$Warned; LastErrorText = [ref]$LastErrorText }

@@ -668,6 +668,9 @@ Describe "Watch-Command PS$PSVersion" {
             }
 
             It 'Should write an error that repeats on every check only once' {
+                # GitHub Actions runs PowerShell steps with $ErrorActionPreference = 'Stop', which would make these
+                # errors terminating.
+                $ErrorActionPreference = 'Continue'
                 $script:CallCount = 0
                 $Sb = { $script:CallCount++; Write-Error 'same error'; if ($script:CallCount -ge 4) { 'b' } else { 'a' } }
 
@@ -678,6 +681,9 @@ Describe "Watch-Command PS$PSVersion" {
             }
 
             It 'Should write the errors again when they change' {
+                # GitHub Actions runs PowerShell steps with $ErrorActionPreference = 'Stop', which would make these
+                # errors terminating.
+                $ErrorActionPreference = 'Continue'
                 $script:CallCount = 0
                 $Sb = {
                     $script:CallCount++
