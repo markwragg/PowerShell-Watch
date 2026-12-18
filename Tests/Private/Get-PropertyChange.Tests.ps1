@@ -23,6 +23,14 @@ Describe "Get-PropertyChange PS$PSVersion" {
             $FromNull[0].CurrentValue | Should -Be 'x'
         }
 
+        It 'Should ignore a change of case unless -CaseSensitive is given' {
+            $Previous = [PSCustomObject]@{ Name = 'readme'; Tags = @('a') }
+            $Current = [PSCustomObject]@{ Name = 'README'; Tags = @('A') }
+
+            @(Get-PropertyChange -PreviousItem $Previous -CurrentItem $Current -Property Name, Tags).Count | Should -Be 0
+            @(Get-PropertyChange -PreviousItem $Previous -CurrentItem $Current -Property Name, Tags -CaseSensitive).Property | Should -Be 'Name', 'Tags'
+        }
+
         It 'Should not report a property that is $null on both' {
             $Item = [PSCustomObject]@{ Value = $null }
             @(Get-PropertyChange -PreviousItem $Item -CurrentItem $Item -Property Value).Count | Should -Be 0

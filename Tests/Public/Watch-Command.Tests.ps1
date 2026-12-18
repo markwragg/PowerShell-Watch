@@ -357,6 +357,12 @@ Describe "Watch-Command PS$PSVersion" {
                 $script:WatchCounter = 0
             }
 
+            It 'Should accept <_> as an alias for -Seconds' -ForEach 'Interval', 'n' {
+                $Params = @{ ScriptBlock = { Get-WatchCounter }; $_ = 0.25 }
+                Watch-Command @Params | Should -Be 2
+                Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Milliseconds -eq 250 }
+            }
+
             It 'Should accept a fraction of a second' {
                 Watch-Command -ScriptBlock { Get-WatchCounter } -Seconds 0.5 | Should -Be 2
                 Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Milliseconds -eq 500 }
@@ -388,6 +394,52 @@ Describe "Watch-Command PS$PSVersion" {
 
             It 'Should reject an interval given both by the first position and as -Seconds' {
                 { Get-WatchCounter | Watch-Command 1 2 } | Should -Throw '-Seconds was given twice*'
+            }
+        }
+
+        Context 'Invoked with -CaseSensitive' {
+
+            BeforeAll {
+                Mock Start-Sleep {}
+            }
+
+            It 'Should ignore a change that only alters case by default' {
+                $script:CallCount = 0
+                $Sb = {
+                    $script:CallCount++
+                    switch ($script:CallCount) {
+                        1 { 'readme' }
+                        2 { 'README' }
+                        default { 'README', 'new' }
+                    }
+                }
+
+                Watch-Command -ScriptBlock $Sb -Difference | Should -Be 'new'
+                $script:CallCount | Should -Be 3
+            }
+
+            It 'Should detect a change that only alters case' {
+                $script:CallCount = 0
+                $Sb = {
+                    $script:CallCount++
+                    if ($script:CallCount -eq 1) { 'readme' } else { 'README' }
+                }
+
+                Watch-Command -ScriptBlock $Sb -Difference -CaseSensitive | Should -BeExactly 'README'
+            }
+
+            It 'Should report a property whose value only changes case as Modified with -Key' {
+                $script:CallCount = 0
+                $Sb = {
+                    $script:CallCount++
+                    [PSCustomObject]@{ Id = 1; Name = if ($script:CallCount -eq 1) { 'abc' } else { 'ABC' } }
+                }
+
+                $Result = Watch-Command -ScriptBlock $Sb -Key Id -CaseSensitive
+
+                $Result.ChangeType | Should -Be 'Modified'
+                $Result.Changes.PreviousValue | Should -BeExactly 'abc'
+                $Result.Changes.CurrentValue | Should -BeExactly 'ABC'
             }
         }
 

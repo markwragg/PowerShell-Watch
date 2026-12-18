@@ -9,6 +9,7 @@ function Get-PropertyChange {
             FileSystemInfo's Parent/Root/Directory) are compared by their string form, since -ne would otherwise
             compare them by reference and flag every freshly re-queried object as changed. Properties named in
             -ExcludeProperty (the -Key properties) are skipped, since they are what pairs the two versions up.
+            Like Compare-Object, text is compared ignoring case unless -CaseSensitive is given.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -26,7 +27,10 @@ function Get-PropertyChange {
         $Property,
 
         [string[]]
-        $ExcludeProperty
+        $ExcludeProperty,
+
+        [switch]
+        $CaseSensitive
     )
 
     foreach ($PropertyName in $Property) {
@@ -41,7 +45,10 @@ function Get-PropertyChange {
             ($null -eq $PreviousValue) -ne ($null -eq $CurrentValue)
         }
         elseif ($PreviousValue -is [System.IComparable]) {
-            $PreviousValue -ne $CurrentValue
+            if ($CaseSensitive) { $PreviousValue -cne $CurrentValue } else { $PreviousValue -ne $CurrentValue }
+        }
+        elseif ($CaseSensitive) {
+            "$PreviousValue" -cne "$CurrentValue"
         }
         else {
             "$PreviousValue" -ne "$CurrentValue"

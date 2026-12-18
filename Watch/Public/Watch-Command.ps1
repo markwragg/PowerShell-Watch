@@ -21,7 +21,7 @@ Function Watch-Command {
 
         .PARAMETER Seconds
             Number of seconds to wait between checks. Can be a fraction, e.g. 0.5. Must be at least 0.001
-            (1 millisecond). Default = 1
+            (1 millisecond). You can also use 'Interval' or 'n' as an alias. Default = 1
 
         .PARAMETER Difference
             Switch: Use to only output items in the collection that have changed
@@ -52,7 +52,9 @@ Function Watch-Command {
             Switch: Run continuously (even after a change has occurred) until exited with CTRL+C.
 
         .PARAMETER AsString
-            Switch: Converts the result of the scriptblock into an array of strings for comparison.
+            Switch: Converts the result of the scriptblock into an array of strings for comparison. Lines are
+            formatted up to 4096 characters wide rather than to the width of the console, so resizing the
+            console isn't seen as a change, and a change at the end of a long line isn't cut off.
 
         .PARAMETER ClearScreen
             Switch: Clears the screen between each different result. You can also use 'cls' as an alias.
@@ -84,6 +86,11 @@ Function Watch-Command {
             One or more regular expressions (case-insensitive). Works like -Exclude, but matches with regular
             expressions instead of wildcards, which match anywhere in the text unless anchored with ^ or $.
             Cannot be combined with -Exclude.
+
+        .PARAMETER CaseSensitive
+            Switch: Compares text case-sensitively, so a change that only alters case (e.g. a file renamed from
+            readme.txt to README.txt) is detected. By default, case is ignored. -Key values are always paired up
+            case-sensitively, and -Exclude, -ExcludePattern and -ExcludeProperty always ignore case.
 
         .EXAMPLE
             Watch-Command -ScriptBlock { Get-Process }
@@ -152,6 +159,7 @@ Function Watch-Command {
 
         # The range keeps Start-Sleep's milliseconds within an [int]; 0 would re-run the command without pausing.
         [parameter(Position = 1)]
+        [alias('Interval', 'n')]
         [ValidateRange(0.001, 2147483.0)]
         [double]
         $Seconds = 1,
@@ -198,7 +206,10 @@ Function Watch-Command {
 
         [ValidateNotNullOrEmpty()]
         [string[]]
-        $ExcludePattern
+        $ExcludePattern,
+
+        [switch]
+        $CaseSensitive
     )
 
     if ($Exclude -and $ExcludePattern) {
@@ -348,6 +359,10 @@ Function Watch-Command {
                 $CompareParams.Add('Property', $Property)
             }
 
+            if ($CaseSensitive) {
+                $CompareParams.Add('CaseSensitive', $true)
+            }
+
             $Diff = Compare-Object @CompareParams -PassThru
         }
         until ($Diff)
@@ -358,7 +373,7 @@ Function Watch-Command {
         $Output = @(
             if ($ChangeSummary) {
                 if ($Key) {
-                    Get-KeyedChange -PreviousResult @($FirstResult) -CurrentResult @($Result) -Key $Key -Property $Property -DetectedAt $DetectedAt -WarnedKey $WarnedKey
+                    Get-KeyedChange -PreviousResult @($FirstResult) -CurrentResult @($Result) -Key $Key -Property $Property -DetectedAt $DetectedAt -WarnedKey $WarnedKey -CaseSensitive:$CaseSensitive
                 }
                 else {
                     Get-UnkeyedChange -Difference @($Diff) -DetectedAt $DetectedAt

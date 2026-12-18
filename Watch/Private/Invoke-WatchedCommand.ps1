@@ -35,8 +35,10 @@ function Invoke-WatchedCommand {
 
     $RawResult = @(Invoke-Command $ScriptBlock)
 
+    # A fixed width, as Out-String otherwise formats to the console's width, so resizing the console would
+    # change every line that reaches its edge and be reported as a change.
     if ($AsString) {
-        $RawResult = @($RawResult | Out-String -Stream)
+        $RawResult = @($RawResult | Out-String -Stream -Width 4096)
     }
 
     $KeptResult = @(Skip-ExcludedItem -InputObject $RawResult -Matcher $ExcludeMatcher)
