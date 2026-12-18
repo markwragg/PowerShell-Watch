@@ -8,6 +8,9 @@ Function Watch-Command {
             every 1 second by default) and returns the result of the scriptblock when the output has changed.
             For the command to work the specified scriptblock must return a result to the pipeline.
 
+            Errors the command writes are shown when they first occur and whenever they change, rather than on
+            every check. A terminating error ends the watch. $Error and -ErrorVariable still record every error.
+
         .PARAMETER ScriptBlock
             The scriptblock to execute, specified via curly braces. If you provide input via the pipeline that
             isn't a scriptblock then the entire invocation line that preceded the cmdlet will be used as the
@@ -49,7 +52,30 @@ Function Watch-Command {
             Cannot be used with -Difference or -AsString.
 
         .PARAMETER Continuous
-            Switch: Run continuously (even after a change has occurred) until exited with CTRL+C.
+            Switch: Run continuously (even after a change has occurred) until exited with CTRL+C, or until
+            -Timeout or -Count is reached.
+
+        .PARAMETER Until
+            A scriptblock that is checked against every result, including the first. Watching continues, with
+            each change output as with -Continuous, until it returns $true. In the scriptblock, $_ is the result:
+            the item itself if the command returned one item, otherwise all of them. For example,
+            { $_.Status -eq 'Running' } waits for a service to start. If the first result already meets the
+            condition, Watch-Command returns straight away with no output (use -PassThru to output it).
+
+        .PARAMETER Timeout
+            The most seconds to watch for. Can be a fraction, e.g. 0.5. If it is reached while waiting for a
+            change, or for the -Until condition, a non-terminating error (ErrorId 'WatchCommandTimeout') is
+            written, so you can use -ErrorAction Stop to throw instead. With -Continuous or -Count, it just stops
+            watching.
+
+        .PARAMETER Count
+            The number of changes to output before stopping: each check that finds something to report counts as
+            one. Implies -Continuous.
+
+        .PARAMETER Action
+            A scriptblock to run after each change is output, e.g. to send a notification. In the scriptblock, $_
+            is what was output for the change: the item itself if there was one, otherwise all of them. Anything
+            it outputs is passed down the pipeline after the change.
 
         .PARAMETER AsString
             Switch: Converts the result of the scriptblock into an array of strings for comparison. Lines are
@@ -57,7 +83,12 @@ Function Watch-Command {
             console isn't seen as a change, and a change at the end of a long line isn't cut off.
 
         .PARAMETER ClearScreen
-            Switch: Clears the screen between each different result. You can also use 'cls' as an alias.
+            Switch: Clears the screen between each different result. You can also use 'cls' as an alias. A
+            header line shows the interval, the command being watched and when the change was detected, unless
+            -NoHeader is used.
+
+        .PARAMETER NoHeader
+            Switch: Leaves out the header line that -ClearScreen shows above each result.
 
         .PARAMETER PassThru
             Switch: Passes through the initial result from the command (before any change has occurred).
@@ -139,12 +170,25 @@ Function Watch-Command {
             As above, but uses a regular expression to exclude only the lease time lines.
 
         .EXAMPLE
+            Get-Service Spooler | Watch-Command -Until { $_.Status -eq 'Running' } -Timeout 60 -ErrorAction Stop
+
+            Waits for the Spooler service to be running, checking every second, and throws if it isn't running
+            within 60 seconds.
+
+        .EXAMPLE
+            Get-ChildItem C:\Drop | Watch-Command -Key Name -Continuous -Action { $_ | Where-Object ChangeType -eq 'Added' | ForEach-Object { Write-Host "New file: $($_.Key)" } }
+
+            Runs a scriptblock each time a file in C:\Drop is added, removed or modified, which here writes the
+            name of each file that was added.
+
+        .EXAMPLE
             Get-ChildItem C:\Temp | Watch-Command -ChangeSummary -Key Name -ExcludeProperty LastWriteTime*
 
             Monitors a folder like the example above, but ignores changes that only affect when the files were
             last written to.
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseProcessBlockForPipelineCommand', '', Justification = 'Piped input only selects the pipeline shorthand: the piped values are discarded and the upstream commands are re-run from their source text, so there must be one watch, not one per item.')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'The -ClearScreen header is only for the screen, like the title line of the Unix watch command, so it must not be output.')]
     [cmdletbinding(DefaultParameterSetName = 'Default')]
     Param(
         # Not bound from the pipeline, so a number given by position (e.g. Get-Date | Watch-Command 5) can bind
@@ -185,9 +229,26 @@ Function Watch-Command {
         [switch]
         $AsString,
 
+        [scriptblock]
+        $Until,
+
+        [ValidateRange(0.001, 2147483.0)]
+        [double]
+        $Timeout,
+
+        [ValidateRange(1, 2147483647)]
+        [int]
+        $Count,
+
+        [scriptblock]
+        $Action,
+
         [alias('cls')]
         [switch]
         $ClearScreen,
+
+        [switch]
+        $NoHeader,
 
         [switch]
         $PassThru,
@@ -298,12 +359,27 @@ Function Watch-Command {
     Write-Verbose "Started executing $Description"
 
     $WarnedAllExcluded = $false
+    $LastErrorText = ''
     $InvokeParams = @{
         ScriptBlock          = $ScriptBlock
         AsString             = $AsString
         ExcludeMatcher       = $ExcludeMatchers
         ExcludeParameterName = if ($Exclude) { '-Exclude' } else { '-ExcludePattern' }
         WarnedAllExcluded    = [ref]$WarnedAllExcluded
+        LastErrorText        = [ref]$LastErrorText
+    }
+
+    # Shown with -ClearScreen, like the title line of the Unix watch command. Written to the host, not output.
+    $Header = 'Every {0}s: {1}' -f $Seconds, ($Description -replace '\s+', ' ')
+
+    $ShowScreen = {
+        param($At)
+
+        Clear-Host
+
+        if (-not $NoHeader) {
+            Write-Host "$Header    $At`n"
+        }
     }
 
     # The watched properties and the -Key check both need an item, which isn't available until the command
@@ -318,6 +394,7 @@ Function Watch-Command {
     }
     $Samples = [ordered]@{}
 
+    $Stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
     $FirstResult = Invoke-WatchedCommand @InvokeParams
 
     if (-not $AsString -and (Add-WatchedSample -InputObject $FirstResult -Sample $Samples)) {
@@ -326,95 +403,148 @@ Function Watch-Command {
 
     if ($PassThru) {
         if ($ClearScreen) {
-            Clear-Host
+            & $ShowScreen (Get-Date)
         }
         Write-Output $FirstResult
+    }
+
+    # -Until and -Count keep watching after a change, as -Continuous does, until they're met.
+    $KeepWatching = $Continuous -or $Until -or $Count
+    $ReportedCount = 0
+    $Finished = $Until -and (Test-WatchCondition -Condition $Until -InputObject $FirstResult)
+
+    if ($Finished) {
+        Write-Verbose 'The -Until condition was met by the first result.'
     }
 
     # Warn about each duplicated -Key value only once, rather than on every check.
     $WarnedKey = [System.Collections.Generic.HashSet[string]]::new()
     $IsFirstCheck = $true
 
-    do {
-        do {
-            # The first check runs straight away; every later one waits, including when the command returned
-            # nothing (previously an empty result skipped the wait and re-ran the command without pausing).
-            if (-not $IsFirstCheck) {
-                Start-Sleep -Milliseconds ([int]($Seconds * 1000))
+    while (-not $Finished) {
+        # The first check runs straight away; every later one waits, including when the command returned
+        # nothing (previously an empty result skipped the wait and re-ran the command without pausing).
+        if (-not $IsFirstCheck) {
+            $Wait = $Seconds
+
+            if ($Timeout) {
+                $Remaining = $Timeout - $Stopwatch.Elapsed.TotalSeconds
+
+                if ($Remaining -le 0) {
+                    if ($Until -or -not $KeepWatching) {
+                        $Waiting = if ($Until) { 'the -Until condition to be met' } else { 'a change' }
+                        $TimeoutError = [System.Management.Automation.ErrorRecord]::new(
+                            [System.TimeoutException]::new("Watch-Command timed out after $Timeout seconds waiting for $Waiting."),
+                            'WatchCommandTimeout',
+                            [System.Management.Automation.ErrorCategory]::OperationTimeout,
+                            $Description
+                        )
+                        $PSCmdlet.WriteError($TimeoutError)
+                    }
+                    else {
+                        Write-Verbose "Stopped watching after the -Timeout of $Timeout seconds."
+                    }
+
+                    break
+                }
+
+                # The last check happens when the timeout is reached, rather than up to -Seconds before it.
+                $Wait = [math]::Min($Seconds, $Remaining)
             }
-            $IsFirstCheck = $false
 
-            $Result = Invoke-WatchedCommand @InvokeParams
-
-            if (-not $AsString -and (Add-WatchedSample -InputObject $Result -Sample $Samples)) {
-                $Property = (Get-WatchedProperty -InputObject @($Samples.Values) @PropertyParams).Property
-            }
-
-            $CompareParams = @{
-                ReferenceObject  = @($FirstResult | Select-Object)
-                DifferenceObject = @($Result | Select-Object)
-            }
-
-            if ($Property) {
-                $CompareParams.Add('Property', $Property)
-            }
-
-            if ($CaseSensitive) {
-                $CompareParams.Add('CaseSensitive', $true)
-            }
-
-            $Diff = Compare-Object @CompareParams -PassThru
+            Start-Sleep -Milliseconds ([math]::Max(1, [int]($Wait * 1000)))
         }
-        until ($Diff)
+        $IsFirstCheck = $false
 
-        # Captured once per check so every change found in the same check shares one timestamp.
-        $DetectedAt = Get-Date
+        $Result = Invoke-WatchedCommand @InvokeParams
 
-        $Output = @(
-            if ($ChangeSummary) {
-                if ($Key) {
-                    Get-KeyedChange -PreviousResult @($FirstResult) -CurrentResult @($Result) -Key $Key -Property $Property -DetectedAt $DetectedAt -WarnedKey $WarnedKey -CaseSensitive:$CaseSensitive
+        if (-not $AsString -and (Add-WatchedSample -InputObject $Result -Sample $Samples)) {
+            $Property = (Get-WatchedProperty -InputObject @($Samples.Values) @PropertyParams).Property
+        }
+
+        $CompareParams = @{
+            ReferenceObject  = @($FirstResult | Select-Object)
+            DifferenceObject = @($Result | Select-Object)
+        }
+
+        if ($Property) {
+            $CompareParams.Add('Property', $Property)
+        }
+
+        if ($CaseSensitive) {
+            $CompareParams.Add('CaseSensitive', $true)
+        }
+
+        $Diff = Compare-Object @CompareParams -PassThru
+        $Reported = $false
+
+        if ($Diff) {
+            # Captured once per check so every change found in the same check shares one timestamp.
+            $DetectedAt = Get-Date
+
+            $Output = @(
+                if ($ChangeSummary) {
+                    if ($Key) {
+                        Get-KeyedChange -PreviousResult @($FirstResult) -CurrentResult @($Result) -Key $Key -Property $Property -DetectedAt $DetectedAt -WarnedKey $WarnedKey -CaseSensitive:$CaseSensitive
+                    }
+                    else {
+                        Get-UnkeyedChange -Difference @($Diff) -DetectedAt $DetectedAt
+                    }
+                }
+                elseif ($Difference) {
+                    $Diff | Where-Object { $_.SideIndicator -eq '=>' }
                 }
                 else {
-                    Get-UnkeyedChange -Difference @($Diff) -DetectedAt $DetectedAt
+                    $Result
                 }
+            )
+
+            # Compare-Object -PassThru attaches SideIndicator to the original objects it returns, which are
+            # output (directly, or as a change summary's PreviousItem/CurrentItem) and also kept as the next
+            # check's baseline. Remove it so it isn't reported with them, and so a later check can't change the
+            # value on an object that has already been output (e.g. from '=>' to '<=' when the item changes again).
+            foreach ($DiffItem in $Diff) {
+                $DiffItem.PSObject.Properties.Remove('SideIndicator')
             }
-            elseif ($Difference) {
-                $Diff | Where-Object { $_.SideIndicator -eq '=>' }
+
+            # -Difference outputs only added and changed items, and a change summary compares items itself
+            # (pairing them up by -Key), so either can find nothing to report for a difference Compare-Object
+            # found (e.g. -Difference when items were only removed). Treat that as no change and keep watching,
+            # rather than returning (or clearing the screen) with no output.
+            $Reported = -not ($ChangeSummary -or $Difference) -or $Output.Count -gt 0
+
+            if ($Reported) {
+                if ($ClearScreen) {
+                    & $ShowScreen $DetectedAt
+                }
+
+                Write-Verbose "Change occurred at $DetectedAt"
+
+                $Output
+
+                if ($Action) {
+                    Invoke-WatchScriptBlock -ScriptBlock $Action -InputObject $Output
+                }
+
+                $ReportedCount++
             }
             else {
-                $Result
-            }
-        )
-
-        # Compare-Object -PassThru attaches SideIndicator to the original objects it returns, which are output
-        # (directly, or as a change summary's PreviousItem/CurrentItem) and also kept as the next check's
-        # baseline. Remove it so it isn't reported with them, and so a later check can't change the value on
-        # an object that has already been output (e.g. from '=>' to '<=' when the item changes again).
-        foreach ($DiffItem in $Diff) {
-            $DiffItem.PSObject.Properties.Remove('SideIndicator')
-        }
-
-        # -Difference outputs only added and changed items, and a change summary compares items itself
-        # (pairing them up by -Key), so either can find nothing to report for a difference Compare-Object found
-        # (e.g. -Difference when items were only removed). Treat that as no change and keep watching, rather
-        # than returning (or clearing the screen) with no output.
-        $Reported = -not ($ChangeSummary -or $Difference) -or $Output.Count -gt 0
-
-        if ($Reported) {
-            if ($ClearScreen) {
-                Clear-Host
+                Write-Verbose "A difference was detected at $DetectedAt but there was no change to report. Still watching."
             }
 
-            Write-Verbose "Change occurred at $DetectedAt"
-
-            $Output
-        }
-        else {
-            Write-Verbose "A difference was detected at $DetectedAt but there was no change to report. Still watching."
+            $FirstResult = $Result
         }
 
-        $FirstResult = $Result
+        if ($Until -and (Test-WatchCondition -Condition $Until -InputObject $Result)) {
+            Write-Verbose 'The -Until condition was met.'
+            $Finished = $true
+        }
+        elseif ($Count -and $ReportedCount -ge $Count) {
+            Write-Verbose "Stopped watching after $Count change(s)."
+            $Finished = $true
+        }
+        elseif ($Reported -and -not $KeepWatching) {
+            $Finished = $true
+        }
     }
-    until ($Reported -and -not $Continuous)
 }

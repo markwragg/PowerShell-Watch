@@ -498,6 +498,229 @@ Describe "Watch-Command PS$PSVersion" {
             }
         }
 
+        Context 'Invoked with -Until' {
+
+            BeforeAll {
+                Mock Start-Sleep {}
+            }
+
+            It 'Should keep watching, outputting each change, until the condition is met' {
+                $script:CallCount = 0
+                # Counts down to 0, so the condition compares against a value that is itself false.
+                $Sb = { $script:CallCount++; [pscustomobject]@{ Code = [math]::Max(0, 3 - $script:CallCount) } }
+
+                $Result = @(Watch-Command -ScriptBlock $Sb -Until { $_.Code -eq 0 })
+
+                $script:CallCount | Should -Be 3
+                $Result.Code | Should -Be @(1, 0)
+            }
+
+            It 'Should set $_ to all of the items when the command returns several' {
+                $script:CallCount = 0
+                $Sb = { $script:CallCount++; 1..$script:CallCount }
+
+                $Result = @(Watch-Command -ScriptBlock $Sb -Until { $_.Count -ge 3 })
+
+                $script:CallCount | Should -Be 3
+                $Result[-1] | Should -Be 3
+            }
+
+            It 'Should return straight away with no output if the first result meets the condition' {
+                $script:CallCount = 0
+                $Sb = { $script:CallCount++; 'ready' }
+
+                @(Watch-Command -ScriptBlock $Sb -Until { $_ -eq 'ready' }).Count | Should -Be 0
+                $script:CallCount | Should -Be 1
+            }
+
+            It 'Should output the first result with -PassThru when it already meets the condition' {
+                Watch-Command -ScriptBlock { 'ready' } -Until { $_ -eq 'ready' } -PassThru | Should -Be 'ready'
+            }
+
+            It 'Should check the condition even when nothing that is compared has changed' {
+                $script:CallCount = 0
+                $Sb = { $script:CallCount++; [pscustomobject]@{ Name = 'svc'; Status = if ($script:CallCount -ge 3) { 'Running' } else { 'Stopped' } } }
+
+                @(Watch-Command -ScriptBlock $Sb -Property Name -Until { $_.Status -eq 'Running' }).Count | Should -Be 0
+                $script:CallCount | Should -Be 3
+            }
+        }
+
+        Context 'Invoked with -Timeout' {
+
+            It 'Should write a WatchCommandTimeout error when no change occurs in time' {
+                $Elapsed = Measure-Command {
+                    Watch-Command -ScriptBlock { 1 } -Seconds 0.05 -Timeout 0.3 -ErrorVariable TimeoutErrors -ErrorAction SilentlyContinue
+                }
+
+                $TimeoutErrors.Count | Should -Be 1
+                $TimeoutErrors[0].FullyQualifiedErrorId | Should -Be 'WatchCommandTimeout,Watch-Command'
+                "$($TimeoutErrors[0])" | Should -BeLike '*timed out after 0.3 seconds waiting for a change.'
+                $Elapsed.TotalSeconds | Should -BeLessThan 2
+            }
+
+            It 'Should throw with -ErrorAction Stop' {
+                { Watch-Command -ScriptBlock { 1 } -Seconds 0.05 -Timeout 0.2 -ErrorAction Stop } |
+                    Should -Throw -ErrorId 'WatchCommandTimeout,Watch-Command'
+            }
+
+            It 'Should say when it was waiting for the -Until condition' {
+                Watch-Command -ScriptBlock { 1 } -Until { $_ -eq 2 } -Seconds 0.05 -Timeout 0.2 -ErrorVariable TimeoutErrors -ErrorAction SilentlyContinue
+
+                "$($TimeoutErrors[0])" | Should -BeLike '*waiting for the -Until condition to be met.'
+            }
+
+            It 'Should stop without an error with -Continuous, having output the changes' {
+                $script:CallCount = 0
+                $Result = @(Watch-Command -ScriptBlock { $script:CallCount++; $script:CallCount } -Continuous -Seconds 0.05 -Timeout 0.3 -ErrorVariable TimeoutErrors)
+
+                $TimeoutErrors.Count | Should -Be 0
+                $Result.Count | Should -BeGreaterThan 1
+            }
+
+            It 'Should not wait for a change once it has occurred' {
+                $script:CallCount = 0
+                $Result = Watch-Command -ScriptBlock { $script:CallCount++; $script:CallCount } -Seconds 0.05 -Timeout 30 -ErrorVariable TimeoutErrors
+
+                $Result | Should -Be 2
+                $TimeoutErrors.Count | Should -Be 0
+            }
+        }
+
+        Context 'Invoked with -Count' {
+
+            BeforeAll {
+                Mock Start-Sleep {}
+            }
+
+            It 'Should stop after outputting that many changes' {
+                $script:CallCount = 0
+                $Result = @(Watch-Command -ScriptBlock { $script:CallCount++; $script:CallCount } -Count 3)
+
+                $Result | Should -Be @(2, 3, 4)
+            }
+
+            It 'Should only count checks that report a change' {
+                $script:CallCount = 0
+                # Only removes items on the 2nd check, which -Difference doesn't report.
+                $Sb = {
+                    $script:CallCount++
+                    switch ($script:CallCount) {
+                        1 { 'a', 'b' }
+                        2 { 'a' }
+                        default { 'a', "c$script:CallCount" }
+                    }
+                }
+
+                $Result = @(Watch-Command -ScriptBlock $Sb -Difference -Count 2)
+
+                $Result | Should -Be @('c3', 'c4')
+            }
+
+            It 'Should reject a -Count of 0' {
+                { Watch-Command -ScriptBlock { 1 } -Count 0 } | Should -Throw -ErrorId 'ParameterArgumentValidationError,Watch-Command'
+            }
+        }
+
+        Context 'Invoked with -Action' {
+
+            BeforeAll {
+                Mock Start-Sleep {}
+            }
+
+            It 'Should run after each change, with $_ set to the item that was output, and pass on its output' {
+                $script:CallCount = 0
+                $Result = @(Watch-Command -ScriptBlock { $script:CallCount++; [math]::Min($script:CallCount, 2) } -Action { "saw $_" })
+
+                $Result | Should -Be @(2, 'saw 2')
+            }
+
+            It 'Should set $_ to every change found in the same check' {
+                $script:CallCount = 0
+                $Sb = { $script:CallCount++; if ($script:CallCount -eq 1) { 'a' } else { 'b', 'c' } }
+
+                $Result = @(Watch-Command -ScriptBlock $Sb -ChangeSummary -Action { "changes: $($_.Count)" })
+
+                $Result[-1] | Should -Be 'changes: 3'
+            }
+
+            It "Should run in the caller's scope, so it can use the caller's variables" {
+                $script:CallCount = 0
+                $Prefix = 'from caller'
+                Watch-Command -ScriptBlock { $script:CallCount++; $script:CallCount } -Action { $Prefix } | Select-Object -Last 1 | Should -Be 'from caller'
+            }
+
+            It 'Should not run when nothing is reported' {
+                $script:ActionCount = 0
+                $script:CallCount = 0
+                $Sb = { $script:CallCount++; switch ($script:CallCount) { 1 { 'a', 'b' } 2 { 'a' } default { 'a', 'c' } } }
+
+                $null = Watch-Command -ScriptBlock $Sb -Difference -Action { $script:ActionCount++ }
+
+                $script:ActionCount | Should -Be 1
+            }
+        }
+
+        Context 'Errors written by the command' {
+
+            BeforeAll {
+                Mock Start-Sleep {}
+            }
+
+            It 'Should write an error that repeats on every check only once' {
+                $script:CallCount = 0
+                $Sb = { $script:CallCount++; Write-Error 'same error'; if ($script:CallCount -ge 4) { 'b' } else { 'a' } }
+
+                $All = @(Watch-Command -ScriptBlock $Sb 2>&1)
+
+                @($All | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] }).Count | Should -Be 1
+                $All[-1] | Should -Be 'b'
+            }
+
+            It 'Should write the errors again when they change' {
+                $script:CallCount = 0
+                $Sb = {
+                    $script:CallCount++
+                    Write-Error $(if ($script:CallCount -le 2) { 'first error' } else { 'second error' })
+                    if ($script:CallCount -ge 4) { 'b' } else { 'a' }
+                }
+
+                $Errors = @(Watch-Command -ScriptBlock $Sb 2>&1 | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+
+                "$Errors" | Should -Be 'first error second error'
+            }
+
+            It 'Should still end the watch on a terminating error' {
+                { Watch-Command -ScriptBlock { throw 'fatal' } } | Should -Throw 'fatal'
+            }
+        }
+
+        Context 'Header shown with -ClearScreen' {
+
+            BeforeAll {
+                Mock Start-Sleep {}
+                Mock Clear-Host {}
+            }
+
+            It 'Should show the interval and the command above each change, without outputting it' {
+                $script:CallCount = 0
+                $All = @(Watch-Command -ScriptBlock { $script:CallCount++; $script:CallCount } -Seconds 2 -ClearScreen 6>&1)
+
+                "$($All[0])" | Should -BeLike 'Every 2s: $script:CallCount++; $script:CallCount *'
+                $All[-1] | Should -Be 2
+
+                $script:CallCount = 0
+                Watch-Command -ScriptBlock { $script:CallCount++; $script:CallCount } -ClearScreen 6>$null | Should -Be 2
+            }
+
+            It 'Should leave the header out with -NoHeader' {
+                $script:CallCount = 0
+                $All = @(Watch-Command -ScriptBlock { $script:CallCount++; $script:CallCount } -ClearScreen -NoHeader 6>&1)
+
+                $All | Should -Be 2
+            }
+        }
+
         Context 'Invoked with -ChangeSummary (no -Key): item added' {
 
             BeforeAll {
