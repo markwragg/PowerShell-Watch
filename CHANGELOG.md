@@ -6,7 +6,7 @@
 * [Feature] Added a `-Timeout` parameter, the most seconds to watch for. If it's reached while waiting for a change or for the `-Until` condition, a `WatchCommandTimeout` error is written (so `-ErrorAction Stop` throws). With `-Continuous` it just stops watching.
 * [Feature] Added a `-Count` parameter, which stops watching after that many changes have been output.
 * [Feature] Added an `-Action` parameter, a scriptblock that runs after each change is output, with `$_` set to what was output.
-* [Feature] `-ClearScreen` now shows a header line above each result with the interval, the command being watched and the time, like the Unix `watch` command. Use the new `-NoHeader` switch to leave it out.
+* [Feature] `-ClearScreen` now shows a header line above each result with the interval, the command being watched and when the change was detected (e.g. `Every 1s: Get-Service    Changed at 18/12/2026 17:30:00`), like the Unix `watch` command. Use the new `-NoHeader` switch to leave it out.
 * [Feature] Errors the watched command writes are now shown when they first occur and whenever they change, rather than on every check. This includes a native command's error output, which is now written as errors.
 
 ## [1.4.0] - 2026-12-18

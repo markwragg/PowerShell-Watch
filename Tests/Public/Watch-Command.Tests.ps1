@@ -712,11 +712,21 @@ Describe "Watch-Command PS$PSVersion" {
                 $script:CallCount = 0
                 $All = @(Watch-Command -ScriptBlock { $script:CallCount++; $script:CallCount } -Seconds 2 -ClearScreen 6>&1)
 
-                "$($All[0])" | Should -BeLike 'Every 2s: $script:CallCount++; $script:CallCount *'
+                "$($All[0])" | Should -BeLike 'Every 2s: $script:CallCount++; $script:CallCount    Changed at *'
                 $All[-1] | Should -Be 2
 
                 $script:CallCount = 0
                 Watch-Command -ScriptBlock { $script:CallCount++; $script:CallCount } -ClearScreen 6>$null | Should -Be 2
+            }
+
+            It "Should label the first result 'Started at' with -PassThru" {
+                $script:CallCount = 0
+                $All = @(Watch-Command -ScriptBlock { $script:CallCount++; $script:CallCount } -ClearScreen -PassThru 6>&1)
+
+                "$($All[0])" | Should -BeLike '*    Started at *'
+                $All[1] | Should -Be 1
+                "$($All[2])" | Should -BeLike '*    Changed at *'
+                $All[3] | Should -Be 2
             }
 
             It 'Should leave the header out with -NoHeader' {

@@ -53,7 +53,7 @@ Cmdlet          | Description
 - `-Count` — Stop after this many changes have been output. Implies `-Continuous`.
 - `-Action` — A scriptblock to run after each change is output, with `$_` set to what was output. See [Running an action on each change](#running-an-action-on-each-change).
 - `-AsString` — Convert the result into an array of strings before comparing. Lines are formatted up to 4096 characters wide, rather than to the console's width, so resizing the console isn't seen as a change.
-- `-ClearScreen` — Clear the screen before each change is output, and show a header line with the interval, the command and the time. Alias: `-cls`.
+- `-ClearScreen` — Clear the screen before each change is output, and show a header line with the interval, the command and when the change was detected. Alias: `-cls`.
 - `-NoHeader` — Leave out the header line that `-ClearScreen` shows.
 - `-PassThru` — Return the initial result immediately as a baseline before monitoring continues. This does not disable change detection or prevent later change output.
 - `-Property` — One or more property names to compare. Use `*` for all properties.
@@ -103,7 +103,7 @@ Get-Service | wc 5
 - `-Continuous` keeps running (until interrupted via CTRL+C), returning output each time a change occurs.
 - `-Difference` returns only the objects in a collection that have been added or changed. It does not report removed items, and a check that only finds removed items is ignored, so it keeps watching (see [Change summaries](#change-summaries) to report removals).
 - `-Verbose` writes a timestamp before each change is output, which is particularly useful alongside `-Continuous` and `-Difference`.
-- `-ClearScreen` (alias `-cls`) clears the console before each change is output, with a header line like `Every 1s: Get-Service    18/12/2026 17:30:00` above it (use `-NoHeader` to leave it out).
+- `-ClearScreen` (alias `-cls`) clears the console before each change is output, with a header line like `Every 1s: Get-Service    Changed at 18/12/2026 17:30:00` above it (use `-NoHeader` to leave it out). The screen is only redrawn when there's a change, so the time is when the last change was detected, not the current time.
 - `-PassThru` returns the initial result immediately as a baseline before monitoring continues. It does not disable change detection or prevent later change output.
 
 For example:

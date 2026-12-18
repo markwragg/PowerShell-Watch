@@ -84,8 +84,10 @@ Function Watch-Command {
 
         .PARAMETER ClearScreen
             Switch: Clears the screen between each different result. You can also use 'cls' as an alias. A
-            header line shows the interval, the command being watched and when the change was detected, unless
-            -NoHeader is used.
+            header line shows the interval, the command being watched and when the change was detected, e.g.
+            'Every 1s: Get-Service    Changed at 18/12/2026 17:30:00', unless -NoHeader is used. The screen is
+            only redrawn when there is a change, so the time is when the last change was detected, not the
+            current time. With -PassThru, the first result is shown with 'Started at' instead.
 
         .PARAMETER NoHeader
             Switch: Leaves out the header line that -ClearScreen shows above each result.
@@ -370,15 +372,17 @@ Function Watch-Command {
     }
 
     # Shown with -ClearScreen, like the title line of the Unix watch command. Written to the host, not output.
+    # Unlike that command, the screen is only redrawn when there's a change, so the time is labelled to make
+    # clear it isn't the current time.
     $Header = 'Every {0}s: {1}' -f $Seconds, ($Description -replace '\s+', ' ')
 
     $ShowScreen = {
-        param($At)
+        param($Label, $At)
 
         Clear-Host
 
         if (-not $NoHeader) {
-            Write-Host "$Header    $At`n"
+            Write-Host "$Header    $Label $At`n"
         }
     }
 
@@ -403,7 +407,7 @@ Function Watch-Command {
 
     if ($PassThru) {
         if ($ClearScreen) {
-            & $ShowScreen (Get-Date)
+            & $ShowScreen 'Started at' (Get-Date)
         }
         Write-Output $FirstResult
     }
@@ -515,7 +519,7 @@ Function Watch-Command {
 
             if ($Reported) {
                 if ($ClearScreen) {
-                    & $ShowScreen $DetectedAt
+                    & $ShowScreen 'Changed at' $DetectedAt
                 }
 
                 Write-Verbose "Change occurred at $DetectedAt"
