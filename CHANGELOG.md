@@ -1,6 +1,6 @@
 # Change Log
 
-## [Unreleased]
+## !Deploy 1.4.0
 
 * [Feature] Added a `-CaseSensitive` switch to `Watch-Command`, so changes that only alter case (e.g. a file renamed from `readme.txt` to `README.txt`, or a property value changing from `abc` to `ABC`) are detected. By default, case is still ignored.
 * [Feature] `-Seconds` can also be given as `-Interval` or `-n` (as with the Unix `watch -n`).
