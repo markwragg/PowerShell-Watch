@@ -132,11 +132,11 @@ Describe "Watch-Command PS$PSVersion" {
                 }
 
                 $global:WatchTestCounter = 0
-                $Unkeyed = Get-TestCounter | Watch-Command -ChangeSummary -Seconds 0
+                $Unkeyed = Get-TestCounter | Watch-Command -ChangeSummary -Seconds 0.01
                 @($Unkeyed).ChangeType | Should -Be @('Added', 'Removed')
 
                 $global:WatchTestCounter = 0
-                $Keyed = Get-TestCounter | Watch-Command -Key Id -Seconds 0
+                $Keyed = Get-TestCounter | Watch-Command -Key Id -Seconds 0.01
                 $Keyed.ChangeType | Should -Be 'Modified'
 
                 Remove-Variable -Name WatchTestCounter -Scope Global
@@ -281,7 +281,168 @@ Describe "Watch-Command PS$PSVersion" {
 
             It 'Should only return the item that was added' {
                 $Result.Id | Should -Be 2
-                $Result.SideIndicator | Should -Be '=>'
+            }
+
+            It 'Should not leak the SideIndicator property added internally by Compare-Object' {
+                $Result.PSObject.Properties.Name | Should -Not -Contain 'SideIndicator'
+            }
+        }
+
+        Context 'Invoked with -Difference when items are only removed' {
+
+            BeforeAll {
+                Mock Start-Sleep {}
+                Mock Clear-Host {}
+            }
+
+            It 'Should keep watching, rather than returning with no output, until an item is added or changed' {
+                $script:CallCount = 0
+                $Sb = {
+                    $script:CallCount++
+                    switch ($script:CallCount) {
+                        1 { 'a', 'b' }
+                        2 { 'a' }
+                        default { 'a', 'c' }
+                    }
+                }
+
+                $Result = @(Watch-Command -ScriptBlock $Sb -Difference -ClearScreen)
+
+                $script:CallCount | Should -Be 3
+                $Result | Should -Be 'c'
+                Should -Invoke Clear-Host -Times 1 -Exactly
+            }
+        }
+
+        Context 'Invoked with -Difference -Continuous when the same item changes again' {
+
+            BeforeAll {
+                Mock Start-Sleep {}
+
+                $script:CallCount = 0
+                $Sb = {
+                    $script:CallCount++
+                    [pscustomobject]@{ Name = 'a'; Value = [math]::Min($script:CallCount, 3) }
+                }
+
+                $script:Result = @(Watch-Command -ScriptBlock $Sb -Difference -Continuous | Select-Object -First 2)
+            }
+
+            It 'Should output each new version of the item' {
+                $Result.Value | Should -Be @(2, 3)
+            }
+
+            It 'Should not change an object after it has been output' {
+                # Compare-Object -PassThru used to set SideIndicator '<=' on the object already output for the
+                # first change when it was compared as the previous version on the next check.
+                $Result[0].PSObject.Properties.Name | Should -Not -Contain 'SideIndicator'
+            }
+        }
+
+        Context 'Seconds between checks' {
+
+            BeforeAll {
+                Mock Start-Sleep {}
+
+                $script:WatchCounter = 0
+                # Returns 1, then 2 from the third run on. The first check runs straight away, so this gives the
+                # watch one pause (to check the interval of) before it sees a change.
+                function Get-WatchCounter {
+                    $script:WatchCounter++
+                    [int]($script:WatchCounter -ge 3) + 1
+                }
+            }
+
+            BeforeEach {
+                $script:WatchCounter = 0
+            }
+
+            It 'Should accept a fraction of a second' {
+                Watch-Command -ScriptBlock { Get-WatchCounter } -Seconds 0.5 | Should -Be 2
+                Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Milliseconds -eq 500 }
+            }
+
+            It 'Should reject an interval of <_> seconds, which would re-run the command without pausing' -ForEach 0, -1 {
+                { Watch-Command -ScriptBlock { 1 } -Seconds $_ } | Should -Throw -ErrorId 'ParameterArgumentValidationError,Watch-Command'
+            }
+
+            It 'Should use a number given by position as -Seconds when the commands are piped in' {
+                # The piped commands also run once to feed the pipeline, before the watch re-runs them.
+                $script:WatchCounter = -1
+                Get-WatchCounter | Watch-Command 2.5 | Should -Be 2
+                Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Milliseconds -eq 2500 }
+            }
+
+            It 'Should use a number given by position as -Seconds when a scriptblock is piped in' {
+                { Get-WatchCounter } | Watch-Command 3 | Should -Be 2
+                Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Milliseconds -eq 3000 }
+            }
+
+            It 'Should still check a positional interval is in range' {
+                { Get-WatchCounter | Watch-Command 0 } | Should -Throw
+            }
+
+            It 'Should explain that a positional value must be a number when the commands are piped in' {
+                { Get-WatchCounter | Watch-Command Name } | Should -Throw "When the commands are piped in, the first positional value is used as -Seconds*"
+            }
+
+            It 'Should reject an interval given both by the first position and as -Seconds' {
+                { Get-WatchCounter | Watch-Command 1 2 } | Should -Throw '-Seconds was given twice*'
+            }
+        }
+
+        Context 'Results that contain different kinds of item' {
+
+            BeforeAll {
+                Mock Start-Sleep {}
+            }
+
+            It 'Should detect a change to a property that the first item does not have' {
+                $script:CallCount = 0
+                $Sb = {
+                    $script:CallCount++
+                    [pscustomobject]@{ Name = 'file'; Length = 1 }
+                    [pscustomobject]@{ Name = 'folder'; Other = [math]::Min($script:CallCount, 2) }
+                }
+
+                $Result = Watch-Command -ScriptBlock $Sb -Key Name
+
+                $Result.ChangeType | Should -Be 'Modified'
+                $Result.Key | Should -Be 'folder'
+                $Result.ChangedProperties | Should -Be 'Other'
+            }
+
+            It 'Should compare the properties of a kind of item that first appears after watching starts' {
+                $script:CallCount = 0
+                $Sb = {
+                    $script:CallCount++
+                    [pscustomobject]@{ Name = 'folder' }
+                    if ($script:CallCount -ge 2) {
+                        [pscustomobject]@{ Name = 'file'; Length = [math]::Min($script:CallCount, 3) }
+                    }
+                }
+
+                $Result = @(Watch-Command -ScriptBlock $Sb -Key Name -Continuous | Select-Object -First 2)
+
+                $Result[0].ChangeType | Should -Be 'Added'
+                $Result[1].ChangeType | Should -Be 'Modified'
+                $Result[1].ChangedProperties | Should -Be 'Length'
+            }
+
+            It "Should compare a file's Length when Get-ChildItem lists a folder first" {
+                New-Item -Path "$TestDrive/mixed/folder" -ItemType Directory -Force | Out-Null
+                Set-Content -Path "$TestDrive/mixed/file.txt" -Value 'short'
+
+                $script:CapturedProperty = $null
+                Mock Compare-Object {
+                    $script:CapturedProperty = $Property
+                    [pscustomobject]@{ SideIndicator = '=>' }
+                }
+
+                Watch-Command -ScriptBlock { Get-ChildItem "$TestDrive/mixed" } | Out-Null
+
+                $CapturedProperty | Should -Contain 'Length'
+                $CapturedProperty | Should -Contain 'Parent'
             }
         }
 
