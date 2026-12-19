@@ -1,6 +1,6 @@
 # Change Log
 
-## !Deploy
+## [1.5.1] - 2026-12-19
 
 * [Fix] Importing a second copy of the module while one was loaded (e.g. the installed version after a copy loaded from source, or two installed versions) failed with 'Error in TypeData "Watch.PropertyChange": The member ToString is already present'. The type extension is now added in code with `Update-TypeData -Force`, which replaces an existing definition, instead of from a `types.ps1xml` file. Loading a fixed copy after an older version still fails until the older one is removed with `Remove-Module Watch`.
 
