@@ -1,7 +1,6 @@
 $PSVersion = $PSVersionTable.PSVersion.Major
 
-# Remove any copy already loaded (e.g. the staged build) first: Windows PowerShell 5.1 can't re-import
-# Watch.types.ps1xml over an existing one ("The member ToString is already present"), which fails Discovery.
+# Remove any copy already loaded (e.g. the staged build) first, so these tests run against the source.
 Get-Module Watch | Remove-Module -Force
 Import-Module "$PSScriptRoot/../../Watch" -Force
 
