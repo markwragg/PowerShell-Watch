@@ -37,30 +37,40 @@ Cmdlet          | Description
 
 > [!NOTE]
 > On Linux and macOS, PowerShell aliases take precedence over native commands, so while this module is imported `watch` and `wc` will run `Watch-Command` rather than the native `watch` and `wc` (which are not necessarily present).
+>
+> To use the native commands instead, remove the aliases after importing the module (add this to your profile to make it permanent):
+>
+> ```powershell
+> Get-Alias wc, watch | Remove-Alias
+> ```
+>
+> You can still use `Watch-Command` by its full name.
 
 ## Parameters
 
 `Watch-Command` (aliases: `watch`, `wc`) has the following parameters:
 
-- `-ScriptBlock` — The scriptblock to run. Can be omitted when using the [pipeline shorthand](#pipeline-shorthand).
-- `-Seconds` — Number of seconds to wait between checks, which can be a fraction (e.g. `0.5`). Aliases: `-Interval`, `-n`. Default: `1`.
-- `-Difference` — Output only the items that have been added or changed. A check that only finds removed items isn't reported.
-- `-ChangeSummary` — Output each change as an object describing what was added, removed or modified.
-- `-Key` — One or more properties that uniquely identify an item, used to detect modifications. Implies `-ChangeSummary`.
-- `-Continuous` — Keep running after a change has occurred, until interrupted with CTRL+C (or until `-Timeout` or `-Count` is reached).
-- `-Until` — A scriptblock condition: keep watching, outputting each change, until it's true. See [Waiting for a condition](#waiting-for-a-condition).
-- `-Timeout` — The most seconds to watch for. Writes an error if it's reached while waiting for a change or for `-Until`.
-- `-Count` — Stop after this many changes have been output. Implies `-Continuous`.
-- `-Action` — A scriptblock to run after each change is output, with `$_` set to what was output. See [Running an action on each change](#running-an-action-on-each-change).
-- `-AsString` — Convert the result into an array of strings before comparing. Lines are formatted up to 4096 characters wide, rather than to the console's width, so resizing the console isn't seen as a change.
-- `-ClearScreen` — Clear the screen before each change is output, and show a header line with the interval, the command and when the change was detected. Alias: `-cls`.
-- `-NoHeader` — Leave out the header line that `-ClearScreen` shows.
-- `-PassThru` — Return the initial result immediately as a baseline before monitoring continues. This does not disable change detection or prevent later change output.
-- `-Property` — One or more property names to compare. Use `*` for all properties.
-- `-ExcludeProperty` — One or more property names (wildcards supported, case-insensitive) to leave out of the comparison, so changes to them are ignored. They're still output.
-- `-Exclude` — One or more wildcard patterns (case-insensitive, e.g. `*Lease*`). Items whose text matches are excluded: they're not compared and not output. For text output this excludes matching lines; for objects it matches their string form (the full path for files and folders). Each pattern must match the whole text, so use `*` either side to match part of it. This drops whole items, not properties: use `-ExcludeProperty` for those.
-- `-ExcludePattern` — Like `-Exclude`, but takes one or more regular expressions (case-insensitive), which match anywhere in the text unless anchored with `^` or `$`.
-- `-CaseSensitive` — Detect changes that only alter case (e.g. `readme.txt` renamed to `README.txt`). By default, case is ignored.
+Parameter          | Alias               | Description
+-------------------|---------------------|------------------------------------------------------------
+`-ScriptBlock`     |                     | The scriptblock to run. Can be omitted when using the [pipeline shorthand](#pipeline-shorthand).
+`-Seconds`         | `-Interval`, `-n`   | Number of seconds to wait between checks, which can be a fraction (e.g. `0.5`). Default: `1`.
+`-Difference`      |                     | Output only the items that have been added or changed. A check that only finds removed items isn't reported.
+`-ChangeSummary`   |                     | Output each change as an object describing what was added, removed or modified.
+`-Key`             |                     | One or more properties that uniquely identify an item, used to detect modifications. Implies `-ChangeSummary`.
+`-Continuous`      |                     | Keep running after a change has occurred, until interrupted with CTRL+C (or until `-Timeout` or `-Count` is reached).
+`-Until`           |                     | A scriptblock condition: keep watching, outputting each change, until it's true. See [Waiting for a condition](#waiting-for-a-condition).
+`-Timeout`         |                     | The most seconds to watch for. Writes an error if it's reached while waiting for a change or for `-Until`.
+`-Count`           |                     | Stop after this many changes have been output. Implies `-Continuous`.
+`-Action`          |                     | A scriptblock to run after each change is output, with `$_` set to what was output. See [Running an action on each change](#running-an-action-on-each-change).
+`-AsString`        |                     | Convert the result into an array of strings before comparing. Lines are formatted up to 4096 characters wide, rather than to the console's width, so resizing the console isn't seen as a change.
+`-ClearScreen`     | `-cls`              | Clear the screen before each change is output, and show a header line with the interval, the command and when the change was detected.
+`-NoHeader`        |                     | Leave out the header line that `-ClearScreen` shows.
+`-PassThru`        |                     | Return the initial result immediately as a baseline before monitoring continues. This does not disable change detection or prevent later change output.
+`-Property`        |                     | One or more property names to compare. Use `*` for all properties.
+`-ExcludeProperty` |                     | One or more property names (wildcards supported, case-insensitive) to leave out of the comparison, so changes to them are ignored. They're still output.
+`-Exclude`         |                     | One or more wildcard patterns (case-insensitive, e.g. `*Lease*`). Items whose text matches are excluded: they're not compared and not output. For text output this excludes matching lines; for objects it matches their string form (the full path for files and folders). Each pattern must match the whole text, so use `*` either side to match part of it. This drops whole items, not properties: use `-ExcludeProperty` for those.
+`-ExcludePattern`  |                     | Like `-Exclude`, but takes one or more regular expressions (case-insensitive), which match anywhere in the text unless anchored with `^` or `$`.
+`-CaseSensitive`   |                     | Detect changes that only alter case (e.g. `readme.txt` renamed to `README.txt`). By default, case is ignored.
 
 Some parameters can't be combined:
 
