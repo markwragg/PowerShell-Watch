@@ -7,7 +7,14 @@
 [![PowerShell Gallery Version](https://img.shields.io/powershellgallery/v/watch?label=PS%20Gallery)](https://www.powershellgallery.com/packages/watch)
 [![PowerShell Gallery Downloads](https://img.shields.io/powershellgallery/dt/watch?color=D3D3D3)](https://www.powershellgallery.com/packages/watch)
 
-This PowerShell module contains a `Watch-Command` cmdlet that repeatedly runs a PowerShell command or scriptblock and returns its output when it has changed.
+This PowerShell module contains a `Watch-Command` cmdlet (Aliases: `watch` and `wc`) that repeatedly runs a PowerShell command or scriptblock and returns its output when it has changed.
+
+- **Add it to any command:** append `| watch` to an existing pipeline, e.g. `Get-Service | watch`, rather than wrapping it in a scriptblock. See [Pipeline shorthand](#pipeline-shorthand).
+- **See exactly what changed:** output only what was added or changed (`-Difference`), or get a summary of each change: what was added, removed or modified, which properties changed, and their before and after values (`-ChangeSummary` / `-Key`). See [Change summaries](#change-summaries).
+- **Wait for something to happen:** keep watching until a condition is true, with an optional timeout, e.g. to wait for a service to start in a script (`-Until`, `-Timeout`). See [Waiting for a condition](#waiting-for-a-condition).
+- **Run it continuously:** keep watching after each change (`-Continuous`), redraw the screen like the Unix `watch` command (`-ClearScreen`), or run a scriptblock on each change, such as a notification (`-Action`). See [Running an action on each change](#running-an-action-on-each-change).
+- **Ignore the noise:** choose which properties to compare, or leave out ones that change without anything meaningful changing (`-Property`, `-ExcludeProperty`), and drop whole items or lines of text that match a pattern (`-Exclude`, `-ExcludePattern`). See [Choosing which properties to compare](#choosing-which-properties-to-compare).
+- **Watch native commands too:** monitor the text output of commands like `ipconfig` or `git status`. See [Native commands](#native-commands).
 
 ![Watch-Command Get-Service Example](/Media/watch-command-get-service-continuous.png)
 
