@@ -60,7 +60,7 @@ Description = 'A watch-command cmdlet for running a scriptblock until there is c
 # ScriptsToProcess = @()
 
 # Type files (.ps1xml) to be loaded when importing this module
-TypesToProcess = @('Watch.types.ps1xml')
+# TypesToProcess = @()
 
 # Format files (.ps1xml) to be loaded when importing this module
 FormatsToProcess = @('Watch.format.ps1xml')

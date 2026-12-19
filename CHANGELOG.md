@@ -1,5 +1,9 @@
 # Change Log
 
+## [Unreleased]
+
+* [Fix] Importing a second copy of the module while one was loaded (e.g. the installed version after a copy loaded from source, or two installed versions) failed with 'Error in TypeData "Watch.PropertyChange": The member ToString is already present'. The type extension is now added in code with `Update-TypeData -Force`, which replaces an existing definition, instead of from a `types.ps1xml` file. Loading a fixed copy after an older version still fails until the older one is removed with `Remove-Module Watch`.
+
 ## [1.5.0] - 2026-12-18
 
 * [Feature] Added an `-Until` parameter to `Watch-Command`, which keeps watching (outputting each change, as with `-Continuous`) until a scriptblock condition is true, e.g. `Get-Service Spooler | Watch-Command -Until { $_.Status -eq 'Running' }`. `$_` is the result: the item itself if there's one, otherwise all of them.
